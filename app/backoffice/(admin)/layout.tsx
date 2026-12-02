@@ -1,13 +1,13 @@
 import type { ReactNode } from "react";
+import { redirect } from "next/navigation";
 import { getAdminSession } from "@/lib/get-admin-session";
 import BackofficeNav from "./BackofficeNav";
 
 export default async function BackofficeLayout({ children }: { children: ReactNode }) {
   const session = await getAdminSession();
 
-  if (!session) {
-    return null;
-  }
+  // Token válido pero usuario desactivado o sin alta: cerrar la sesión en vez de una página en blanco.
+  if (!session) redirect("/api/backoffice/auth/sesion-invalida");
 
   return (
     <div className="flex min-h-screen flex-col bg-[#f7f7fb] lg:flex-row">

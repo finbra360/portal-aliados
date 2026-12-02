@@ -23,7 +23,8 @@ export type Permiso =
   | "originacion.operar"
   | "originacion.analizar"
   | "originacion.decidir"
-  | "originacion.importar";
+  | "originacion.importar"
+  | "sistema.auditoria";
 
 export const PERMISOS: Record<Permiso, { descripcion: string; roles: readonly AdminRole[] }> = {
   "cartera.ver": {
@@ -67,6 +68,10 @@ export const PERMISOS: Record<Permiso, { descripcion: string; roles: readonly Ad
   },
   "originacion.importar": {
     descripcion: "Importar los negocios abiertos de HubSpot desde su export (fase O7). Crea empresas prospecto y negocios para todo el equipo.",
+    roles: ["super_admin"],
+  },
+  "sistema.auditoria": {
+    descripcion: "Ver el Audit Log: quién hizo qué en el backoffice, con sus datos.",
     roles: ["super_admin"],
   },
 };
