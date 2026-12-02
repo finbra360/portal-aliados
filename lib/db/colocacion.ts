@@ -26,6 +26,8 @@ const mapColocacion = (r: Record<string, unknown>): Colocacion => ({
   fecha: (r.fecha as Date).toISOString().slice(0, 10),
   monto: Number(r.monto),
   comisionAperturaPct: r.comision_apertura_pct === null ? null : Number(r.comision_apertura_pct),
+  // Columna nueva: antes de correr el SQL no viene en la fila.
+  comisionBrokerPct: r.comision_broker_pct === null || r.comision_broker_pct === undefined ? null : Number(r.comision_broker_pct),
   pagadoTotalidad: Boolean(r.pagado_totalidad),
   referencia: (r.referencia as string | null) ?? null,
 });
@@ -48,37 +50,79 @@ export async function getLeaderboard(): Promise<LeaderboardResponse> {
   return { ranking: armarRanking(colocaciones, nombres), criterioActual: "monto" };
 }
 
-type Captura = { brokerId: string; fecha: string; monto: string; comisionAperturaPct?: string; pagadoTotalidad?: string; referencia?: string };
+type Captura = {
+  brokerId: string;
+  fecha: string;
+  monto: string;
+  comisionAperturaPct?: string;
+  comisionBrokerPct?: string;
+  pagadoTotalidad?: string;
+  referencia?: string;
+};
 
-function validar(p: Captura) {
+/** ¿Ya se corrió el SQL que agrega broker_colocaciones.comision_broker_pct? */
+async function hayComisionBroker(): Promise<boolean> {
+  const [r] = await sql`
+    SELECT EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_name = 'broker_colocaciones' AND column_name = 'comision_broker_pct'
+    ) AS hay
+  `;
+  return Boolean(r?.hay);
+}
+
+async function validar(p: Captura) {
   const v = validarColocacion(p, fechaMexico());
   if (!v.ok) throw new ColocacionError(v.error);
-  return v;
+  const hay = await hayComisionBroker();
+  if (!hay && v.comisionBrokerPct !== null) {
+    throw new ColocacionError("Todavía no se puede guardar el % del broker: falta correr el SQL de la comisión manual en la base.");
+  }
+  return { ...v, hay };
 }
 
 export async function crearColocacion(p: Captura & { actor: string }): Promise<void> {
-  const v = validar(p);
+  const v = await validar(p);
   const [broker] = await sql`SELECT id FROM brokers WHERE id = ${v.brokerId}`;
   if (!broker) throw new ColocacionError(`El broker ${v.brokerId} no está dado de alta`);
-  const [row] = await sql`
-    INSERT INTO broker_colocaciones (broker_id, fecha, monto, comision_apertura_pct, pagado_totalidad, referencia, created_by)
-    VALUES (${v.brokerId}, ${v.fecha}, ${v.monto}, ${v.comisionAperturaPct}, ${v.pagadoTotalidad}, ${v.referencia}, ${p.actor})
-    RETURNING id
-  `;
-  await logAudit({ actorEmail: p.actor, action: "crear_colocacion", entityType: "broker", entityId: v.brokerId, metadata: { colocacionId: Number(row.id), fecha: v.fecha, monto: v.monto } });
+  const fila: Record<string, unknown> = {
+    broker_id: v.brokerId,
+    fecha: v.fecha,
+    monto: v.monto,
+    comision_apertura_pct: v.comisionAperturaPct,
+    pagado_totalidad: v.pagadoTotalidad,
+    referencia: v.referencia,
+    created_by: p.actor,
+    ...(v.hay ? { comision_broker_pct: v.comisionBrokerPct } : {}),
+  };
+  const [row] = await sql`INSERT INTO broker_colocaciones ${sql(fila)} RETURNING id`;
+  await logAudit({
+    actorEmail: p.actor,
+    action: "crear_colocacion",
+    entityType: "broker",
+    entityId: v.brokerId,
+    metadata: { colocacionId: Number(row.id), fecha: v.fecha, monto: v.monto, ...(v.comisionBrokerPct !== null ? { comisionBrokerPct: v.comisionBrokerPct } : {}) },
+  });
 }
 
 export async function editarColocacion(p: Captura & { id: number; actor: string }): Promise<void> {
-  const v = validar(p);
+  const v = await validar(p);
   const [row] = await sql`
     UPDATE broker_colocaciones
     SET fecha = ${v.fecha}, monto = ${v.monto}, comision_apertura_pct = ${v.comisionAperturaPct}, pagado_totalidad = ${v.pagadoTotalidad},
         referencia = ${v.referencia}, updated_by = ${p.actor}, updated_at = now()
+        ${v.hay ? sql`, comision_broker_pct = ${v.comisionBrokerPct}` : sql``}
     WHERE id = ${p.id} AND broker_id = ${v.brokerId}
     RETURNING id
   `;
   if (!row) throw new ColocacionError("Esa operación ya no existe");
-  await logAudit({ actorEmail: p.actor, action: "editar_colocacion", entityType: "broker", entityId: v.brokerId, metadata: { colocacionId: p.id, fecha: v.fecha, monto: v.monto } });
+  await logAudit({
+    actorEmail: p.actor,
+    action: "editar_colocacion",
+    entityType: "broker",
+    entityId: v.brokerId,
+    metadata: { colocacionId: p.id, fecha: v.fecha, monto: v.monto, ...(v.hay ? { comisionBrokerPct: v.comisionBrokerPct } : {}) },
+  });
 }
 
 export async function eliminarColocacion(p: { id: number; brokerId: string; actor: string }): Promise<void> {

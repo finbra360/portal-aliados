@@ -71,7 +71,7 @@ export default async function ComisionesPage() {
             <StatCard
               label="Ya pagado"
               value={formatCurrency(totales.pagado)}
-              sublabel={summary.countPendienteDefinir > 0 ? `${summary.countPendienteDefinir} sin % de apertura capturado` : undefined}
+              sublabel={summary.countPendienteDefinir > 0 ? `${summary.countPendienteDefinir} sin % de comisión definido` : undefined}
             />
           </div>
 
@@ -100,7 +100,10 @@ export default async function ComisionesPage() {
                         <Badge variant="warning">Sin definir</Badge>
                       )}
                     </td>
-                    <td className="px-6 py-4">{formatCurrency(line.montoBase)}</td>
+                    <td className="px-6 py-4">
+                      {formatCurrency(line.montoBase)}
+                      {line.brokerPct !== null && <span className="block text-xs text-finbra-gray">{line.brokerPct}%</span>}
+                    </td>
                     <td className="px-6 py-4">
                       {line.operacion.pagadoTotalidad ? (
                         <Badge variant="success">+{formatCurrency(line.montoBono)}</Badge>
@@ -123,8 +126,8 @@ export default async function ComisionesPage() {
 
           {summary.countPendienteDefinir > 0 && (
             <p className="text-xs text-finbra-gray">
-              {summary.countPendienteDefinir} operación(es) todavía no tienen capturado el % de comisión de apertura,
-              así que no se incluyen en el total. En cuanto se capture, tu comisión total se actualiza sola.
+              {summary.countPendienteDefinir} operación(es) todavía no tienen definido tu % de comisión,
+              así que no se incluyen en el total. En cuanto Finbra lo defina, tu comisión total se actualiza sola.
             </p>
           )}
         </>

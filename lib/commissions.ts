@@ -15,29 +15,41 @@ export const COMMISSION_TIERS: { aperturaPct: number; brokerPct: number }[] = [
 /** Bono adicional al broker cuando el cliente termina de pagar el crédito. */
 export const PAGADO_TOTALIDAD_BONUS_PCT = 1;
 
-function getBrokerPct(aperturaPct: number | undefined): number | null {
+/** El % de apertura está en la tabla: la comisión del broker sale de ahí, no se captura a mano. */
+export const esAperturaDeTabla = (aperturaPct: number | null | undefined): boolean =>
+  aperturaPct !== null && aperturaPct !== undefined && COMMISSION_TIERS.some((t) => t.aperturaPct === aperturaPct);
+
+/**
+ * % del broker: el de la tabla si la apertura está en ella; si no, el que se
+ * capturó a mano en la colocación; sin ninguno de los dos, null («sin definir»).
+ */
+export function getBrokerPct(aperturaPct: number | undefined, manualPct?: number): number | null {
   if (aperturaPct === undefined) return null;
   const tier = COMMISSION_TIERS.find((t) => t.aperturaPct === aperturaPct);
-  return tier ? tier.brokerPct : null;
+  if (tier) return tier.brokerPct;
+  return manualPct ?? null;
 }
 
 export interface CommissionLine {
   operacion: OperacionFondeada;
-  /** null cuando la operación no tiene % de apertura capturado o no coincide con un tier conocido. */
+  /** null cuando no hay % de apertura, o no está en la tabla y no se capturó el % del broker a mano. */
   brokerPct: number | null;
+  /** true cuando el % del broker es el capturado a mano (apertura fuera de la tabla). */
+  brokerPctManual: boolean;
   montoBase: number;
   montoBono: number;
   montoTotal: number;
 }
 
 export function calcCommissionLine(operacion: OperacionFondeada): CommissionLine {
-  const brokerPct = getBrokerPct(operacion.comisionAperturaPct);
+  const brokerPct = getBrokerPct(operacion.comisionAperturaPct, operacion.comisionBrokerPct);
   const montoBase = brokerPct !== null ? (operacion.monto * brokerPct) / 100 : 0;
   const montoBono = operacion.pagadoTotalidad ? (operacion.monto * PAGADO_TOTALIDAD_BONUS_PCT) / 100 : 0;
 
   return {
     operacion,
     brokerPct,
+    brokerPctManual: brokerPct !== null && !esAperturaDeTabla(operacion.comisionAperturaPct),
     montoBase,
     montoBono,
     montoTotal: montoBase + montoBono,
@@ -89,7 +101,7 @@ export function buscarPago<P extends PagoRegistrado>(pagos: P[], op: OperacionFo
   return pagos.find((p) => p.colocacionId === null && p.operacionFecha === op.fecha && p.operacionMonto === op.monto);
 }
 
-/** Sin % de apertura reconocido no hay comisión que pagar; con él, lo que diga el pago (o "generada" si aún no hay registro). */
+/** Sin % del broker (de la tabla o capturado a mano) no hay comisión que pagar; con él, lo que diga el pago (o "generada" si aún no hay registro). */
 export function estatusDeLinea(line: CommissionLine, pago: PagoRegistrado | undefined): EstatusPago {
   if (line.brokerPct === null) return "sin_definir";
   return pago?.estatus ?? "generada";
