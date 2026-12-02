@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chooseRecipient, chooseRecipients, marcarAgregando, motivoNoRecibe, porDestinatario, tipoDe, validarContactoNuevo, type ContactLike } from "./contacts.ts";
+import { chooseCorreos, chooseRecipient, chooseRecipients, marcarAgregando, motivoNoRecibe, porDestinatario, tipoDe, validarContactoNuevo, type ContactLike } from "./contacts.ts";
 
 const contacto = (over: Partial<ContactLike>): ContactLike => ({
   id: "x",
@@ -111,4 +111,23 @@ test("marcar el primero agrega, no reemplaza al sugerido por SIAC que ya recibí
   const marcado = { ...otro, recibeRecordatorios: true };
   const tercero = contacto({ id: "tercero", telefonoWhatsapp: "525500000003", recibeRecordatorios: false });
   assert.deepEqual(marcarAgregando([siac, marcado, tercero], "tercero"), ["tercero"]);
+});
+
+test("correos: los marcados; si no hay, los de SIAC; nunca uno importado sin marcar ni de un tercero", () => {
+  const correo = (over: Partial<ContactLike>) => contacto({ tipo: "email", telefonoWhatsapp: null, recibeRecordatorios: false, ...over });
+  const siac = correo({ id: "siac", origen: "siac", valor: "Pagos@Empresa.mx" });
+  const importado = correo({ id: "hubspot", origen: "manual", valor: "contador@despacho.mx" });
+  const aval = correo({ id: "aval", relacion: "aval", origen: "siac", valor: "aval@x.mx" });
+  assert.deepEqual(chooseCorreos([siac, importado, aval]), { contactIds: ["siac"], correos: ["pagos@empresa.mx"], origen: "siac" });
+  const marcado = { ...importado, recibeRecordatorios: true };
+  assert.deepEqual(chooseCorreos([siac, marcado, aval]), { contactIds: ["hubspot"], correos: ["contador@despacho.mx"], origen: "equipo" });
+  // Un correo marcado inválido no cuenta: vuelve al de SIAC.
+  assert.equal(chooseCorreos([siac, { ...marcado, estatus: "invalido" }]).origen, "siac");
+  assert.deepEqual(chooseCorreos([importado]), { contactIds: [], correos: [], origen: null });
+  // Antes de la columna de la marca: todos los del deudor, como antes.
+  const sinMarca = (c: ContactLike) => ({ ...c, recibeRecordatorios: undefined });
+  assert.deepEqual(chooseCorreos([sinMarca(siac), sinMarca(importado), sinMarca(aval)]).correos, ["pagos@empresa.mx", "contador@despacho.mx"]);
+  // Los correos marcados no se cuelan en los WhatsApp, y marcar un correo conserva el de SIAC.
+  assert.deepEqual(chooseRecipients([siac, marcado, contacto({ id: "tel", esPrincipal: true, recibeRecordatorios: false })]).contactIds, ["tel"]);
+  assert.deepEqual(marcarAgregando([siac, importado], "hubspot"), ["hubspot", "siac"]);
 });

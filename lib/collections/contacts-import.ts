@@ -157,12 +157,11 @@ export function revisarContactos(
     const correo = celda(cols.correo);
     if (!telefono && !correo) return error("Falta el teléfono o el correo", { ...deCliente, tipoContacto });
     if (recordatorios && !TIPOS_CONTACTO[tipoContacto].deudor) return error("Un aval o una referencia no puede recibir los recordatorios", { ...deCliente, tipoContacto });
-    if (recordatorios && !telefono) return error("Para recibir los recordatorios necesita teléfono (van por WhatsApp)", { ...deCliente, tipoContacto });
 
     // 3. Un contacto por teléfono y otro por correo.
     for (const [medio, valor] of [["telefono", telefono], ["email", correo]] as const) {
       if (!valor) continue;
-      const usar = recordatorios && medio === "telefono";
+      const usar = recordatorios;
       const fila = { ...base, ...deCliente, medio, valor, tipoContacto, usarParaRecordatorios: usar };
       const v = validarContactoNuevo(medio, valor);
       if (!v.ok) {

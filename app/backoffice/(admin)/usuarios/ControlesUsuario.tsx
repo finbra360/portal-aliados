@@ -3,9 +3,32 @@
 // Rol (lista para cambiarlo) y Desactivar/Reactivar de un usuario, para el
 // Super Admin. El cambio de rol pide confirmar y aplica de inmediato.
 
-import { useState, useTransition } from "react";
+import { useActionState, useState, useTransition } from "react";
 import { ROLES, etiquetaRol } from "@/lib/roles";
-import { changeAdminRoleAction, toggleAdminUserActiveAction, type UsuarioResult } from "./actions";
+import { changeAdminRoleAction, createAdminUserAction, toggleAdminUserActiveAction, type UsuarioResult } from "./actions";
+
+/** Alta de un usuario del backoffice, con el error a la vista (correo repetido, inválido…). */
+export function AltaUsuario() {
+  const [r, accion, pendiente] = useActionState(createAdminUserAction, null);
+  const campo = "rounded-lg border border-black/10 px-3 py-2 text-sm";
+  return (
+    <form action={accion} className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-4">
+        <input name="nombre" required placeholder="Nombre" className={campo} />
+        <input name="email" type="email" required placeholder="email@finbra.com" className={campo} />
+        <select name="role" aria-label="Rol" className={campo}>
+          {ROLES.map((x) => (
+            <option key={x.value} value={x.value}>{x.label}</option>
+          ))}
+        </select>
+        <button type="submit" disabled={pendiente} className="rounded-lg bg-finbra-purple px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
+          {pendiente ? "Guardando…" : "Dar de alta"}
+        </button>
+      </div>
+      {r && <p className={`text-sm ${r.ok ? "text-emerald-700" : "text-red-700"}`} role={r.ok ? "status" : "alert"}>{r.ok ? r.mensaje : r.error}</p>}
+    </form>
+  );
+}
 
 export function CambiarRol({ email, nombre, role, esYo }: { email: string; nombre: string; role: string; esYo: boolean }) {
   const [valor, setValor] = useState(role);

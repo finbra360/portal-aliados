@@ -102,7 +102,7 @@ const NAV: NavEntry[] = [
     icon: <IconSettings />,
     items: [
       { href: "/backoffice/usuarios", label: "Usuarios" },
-      { href: "/backoffice/audit-log", label: "Audit Log" },
+      { href: "/backoffice/audit-log", label: "Audit Log", permiso: "sistema.auditoria" },
       { href: "/backoffice/configuracion", label: "Configuración" },
     ],
   },
