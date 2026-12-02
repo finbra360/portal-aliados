@@ -8,6 +8,34 @@
     {
       "path": "/api/cron/siac-sync?reintento=1",
       "schedule": "0 15 * * *"
+    },
+    {
+      "path": "/api/cron/cobranza?tanda=mora",
+      "schedule": "5 15 * * *"
+    },
+    {
+      "path": "/api/cron/cobranza?tanda=preventivos",
+      "schedule": "15 15 * * *"
+    },
+    {
+      "path": "/api/cron/cobranza?tanda=correos",
+      "schedule": "30 15 * * *"
+    },
+    {
+      "path": "/api/cron/cobranza?tanda=reporte",
+      "schedule": "45 15 * * *"
+    },
+    {
+      "path": "/api/cron/cobranza?tanda=mora",
+      "schedule": "5 17 * * *"
+    },
+    {
+      "path": "/api/cron/cobranza?tanda=preventivos",
+      "schedule": "15 17 * * *"
+    },
+    {
+      "path": "/api/cron/cobranza?tanda=correos",
+      "schedule": "30 17 * * *"
     }
   ]
 }
