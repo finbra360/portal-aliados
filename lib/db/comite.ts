@@ -157,7 +157,7 @@ export async function guardarAnalisis(p: { id: string; datos: DatosAnalisis; act
 
 /** Monto, tasa, plazo, comisión por apertura y respuesta del cliente. Regresa si cambió algo. */
 export async function guardarOferta(p: { id: string; datos: DatosOferta; actor: string }): Promise<boolean> {
-  const { j } = await negocioParaGuardar(p.id);
+  const { j, etapa } = await negocioParaGuardar(p.id);
   const d = p.datos;
   const cambios = cambiosDe([
     ["oferta_monto", numero(j.oferta_monto), d.monto],
@@ -167,6 +167,9 @@ export async function guardarOferta(p: { id: string; datos: DatosOferta; actor: 
     ["oferta_respuesta", j.oferta_respuesta ?? null, d.respuesta],
   ]);
   if (Object.keys(cambios).length === 0) return false;
+  if (etapa === "formalizacion" && (cambios.oferta_monto || cambios.oferta_tasa_anual || cambios.oferta_plazo_meses)) {
+    throw new NegocioError("Ya lo aprobó el comité: monto, tasa y plazo no cambian en Formalización. Si cambiaron, regrésalo a Comité por una nueva decisión.");
+  }
   if (cambios.comision_apertura_pct && j.colocacion_id) {
     throw new NegocioError("La colocación del broker ya está registrada: cambia su comisión en Brokers.");
   }
@@ -238,6 +241,14 @@ export async function registrarDecision(p: { id: string; datos: DatosDecision; a
       VALUES (${p.id}, ${d.decision}, ${d.monto}, ${d.tasaAnual}, ${d.plazoMeses}, ${d.condiciones}, ${p.actor})
       RETURNING id
     `;
+    if (d.decision === "aprobado") {
+      // La oferta queda con lo que aprobó el comité: de aquí en adelante es lo que se formaliza y dispersa.
+      await tx`
+        UPDATE crm_negocios_credito SET oferta_monto = ${d.monto}, oferta_tasa_anual = ${d.tasaAnual}, oferta_plazo_meses = ${d.plazoMeses},
+               updated_by = ${p.actor}, updated_at = now()
+        WHERE id = ${p.id}
+      `;
+    }
     const fmt = (x: number) => x.toLocaleString("es-MX", { style: "currency", currency: "MXN", maximumFractionDigits: 0 });
     const movimiento =
       d.decision === "aprobado"

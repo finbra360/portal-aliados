@@ -170,3 +170,16 @@ test("el rechazo en comité no se elige a mano", () => {
     error: "El rechazo en comité se registra con la decisión del comité.",
   });
 });
+
+test("después de aprobado, la oferta tiene que ser la que aprobó el comité para formalizar y dispersar", () => {
+  const aprobado = { monto: 1_800_000, tasaAnual: 24.5, plazoMeses: 36 };
+  // Igual a lo aprobado: avanza.
+  assert.deepEqual(faltantesPara("formalizacion", con({ ...TODO, aprobado }), "comite"), []);
+  assert.deepEqual(faltantesPara("dispersado", con({ ...TODO, aprobado }), "formalizacion"), []);
+  // Alguien subió el monto después de la aprobación: no se formaliza ni se dispersa.
+  const cambiada = con({ ...TODO, aprobado, ofertaMonto: 2_000_000 });
+  assert.match(faltantesPara("dispersado", cambiada, "formalizacion").join(), /la que aprobó el comité/);
+  assert.match(faltantesPara("formalizacion", cambiada, "comite").join(), /la que aprobó el comité/);
+  // Sin comité (migrados o anteriores a O5) no se pide.
+  assert.deepEqual(faltantesPara("dispersado", con({ ...TODO, aprobado: null, ofertaMonto: 2_000_000 }), "formalizacion"), []);
+});
