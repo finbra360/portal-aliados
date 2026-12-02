@@ -299,7 +299,8 @@ export interface EnvioPlantilla {
  * Manda un lote de plantillas (null = no se envía, cuenta como omitido). Cada
  * mensaje se registra antes de llamar a Meta. Un rechazo abre la alerta
  * mensaje_fallido; un error de plantilla o de token detiene el lote. Respeta
- * max_envios_mora_por_dia como tope por corrida.
+ * max_envios_mora_por_dia como tope por día y por tipo (mora o preventivo),
+ * contando lo que ya salió hoy (el repaso de la tarde no lo duplica).
  */
 export async function enviarLote(p: {
   disparadoPor: string;
@@ -311,14 +312,18 @@ export async function enviarLote(p: {
   const config = getWhatsAppConfig();
   if (!config) return { ...result, bloqueos: ["Faltan las variables de WhatsApp en Vercel"] };
   const maxEnvios = await getSetting("max_envios_mora_por_dia", MAX_ENVIOS_DEFAULT);
+  const [{ n: yaHoy }] = await sql`
+    SELECT count(*)::int AS n FROM col_wa_messages
+    WHERE origen = ${p.origen} AND (created_at AT TIME ZONE 'America/Mexico_City')::date = ${p.hoy}::date
+  `;
 
   for (const e of p.envios) {
     if (!e) {
       result.omitidos++;
       continue;
     }
-    if (result.enviados + result.fallidos >= maxEnvios) {
-      result.detenido = `Se alcanzó el tope de ${maxEnvios} envíos por corrida`;
+    if (yaHoy + result.enviados + result.fallidos >= maxEnvios) {
+      result.detenido = `Se alcanzó el tope de ${maxEnvios} envíos por día`;
       break;
     }
     const [msg] = await sql`
