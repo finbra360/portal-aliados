@@ -131,7 +131,7 @@ export async function crearNegocioDesdeCreditHealth(chId: string, admin: AdminSe
     reusarEmpresa: true,
     actor: admin.email,
   });
-  if (p.contactStatus !== "convertido") await cambiarEstadoContacto(chId, "convertido", "Negocio creado en el backoffice (Originación).", admin);
+  if (p.contactStatus !== "convertido") await cambiarEstadoContacto(chId, "convertido", "Negocio creado en el backoffice (CRM).", admin);
   return id;
 }
 

@@ -250,7 +250,7 @@ function TablaGrupos({ titulo, grupos, nombre }: { titulo: string; grupos: Grupo
 export default async function MetricasNegociosPage({ searchParams }: { searchParams: Promise<{ periodo?: string }> }) {
   const session = await getAdminSession();
   if (!puede(session, "originacion.ver")) {
-    return <EmptyState title="No tienes acceso a Negocios" description="Tu rol no puede ver la originación." />;
+    return <EmptyState title="No tienes acceso a Negocios" description="Tu rol no puede ver el CRM." />;
   }
   const periodo = leerPeriodo((await searchParams).periodo);
 
@@ -287,7 +287,7 @@ export default async function MetricasNegociosPage({ searchParams }: { searchPar
         </div>
         <div className="mt-2 flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold">Métricas de originación</h1>
+            <h1 className="text-2xl font-bold">Métricas del CRM</h1>
             <p className="mt-1 max-w-3xl text-sm text-finbra-gray">
               {periodo === 0 ? "Toda la historia" : `Del ${formatFecha(e.desde.slice(0, 10))} a hoy`}
               {e.anterior && " · comparado con el periodo anterior de la misma duración"}. El monto de cada negocio es el de su crédito en SIAC si ya está

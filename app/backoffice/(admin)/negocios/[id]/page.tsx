@@ -30,7 +30,7 @@ const PASOS = ETAPAS_NEGOCIO.filter((e) => e.value !== "pospuesto" && e.value !=
 export default async function NegocioPage({ params }: { params: Promise<{ id: string }> }) {
   const session = await getAdminSession();
   if (!puede(session, "originacion.ver")) {
-    return <EmptyState title="No tienes acceso a Negocios" description="Tu rol no puede ver la originación." />;
+    return <EmptyState title="No tienes acceso a Negocios" description="Tu rol no puede ver el CRM." />;
   }
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
@@ -79,7 +79,7 @@ export default async function NegocioPage({ params }: { params: Promise<{ id: st
             </h1>
             <p className="text-sm text-finbra-gray">
               {n.producto ? PRODUCTOS[n.producto] : TIPOS_NEGOCIO[n.tipo]}{n.producto && n.tipo !== "nuevo" ? ` (${TIPOS_NEGOCIO[n.tipo].toLowerCase()})` : ""}{n.plazoMeses ? ` a ${n.plazoMeses} meses` : ""} · llegó por {ORIGENES_NEGOCIO[n.origen]} · alta el {formatFecha(n.createdAt.slice(0, 10))}
-              {!n.esCliente && " · la empresa es prospecto"}
+              {!n.esCliente && " · cliente potencial"}
               {n.origenRef?.startsWith("credit_health:") && (
                 <>
                   {" · "}

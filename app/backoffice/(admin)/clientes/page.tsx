@@ -47,7 +47,7 @@ export default async function ClientesPage({ searchParams }: { searchParams: Pro
   try {
     status = await getPhotoStatus();
     [data, ejecutivos] = await Promise.all([
-      getEmpresasLista(status.fechaCorte, { filtro, q, orden, yo: session.email }),
+      getEmpresasLista(status.fechaCorte, { filtro, q, orden, yo: session.email, alcance: "clientes" }),
       puedeEditar ? listEjecutivos() : Promise.resolve([]),
     ]);
   } catch (e) {
@@ -64,7 +64,9 @@ export default async function ClientesPage({ searchParams }: { searchParams: Pro
       <div>
         <h1 className="text-2xl font-bold">Clientes</h1>
         <p className="mt-1 text-sm text-finbra-gray">
-          Una fila por empresa ({data.total}), con sus créditos de SIAC. Adeudo total {formatMoney(data.totales.adeudo)} · vencido {formatMoney(data.totales.vencido)}.
+          Empresas con crédito en SIAC o con un negocio dispersado ({data.total}). Adeudo total {formatMoney(data.totales.adeudo)} · vencido{" "}
+          {formatMoney(data.totales.vencido)}. Los clientes potenciales están en{" "}
+          <Link href="/backoffice/negocios/potenciales" className="text-finbra-purple hover:underline">CRM → Clientes potenciales</Link>.
         </p>
       </div>
       <PhotoBanner status={status} />

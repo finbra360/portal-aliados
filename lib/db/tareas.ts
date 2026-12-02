@@ -105,7 +105,7 @@ export async function getMiCartera(email: string) {
   const hoy = fechaMexico();
   const status = await getPhotoStatus();
   const [lista, tareas] = await Promise.all([
-    getEmpresasLista(status.fechaCorte, { filtro: "mios", q: "", orden: "nombre", yo: email }),
+    getEmpresasLista(status.fechaCorte, { filtro: "mios", q: "", orden: "nombre", yo: email, alcance: "clientes" }),
     sql`
       ${SELECT_TAREA()}
       WHERE t.responsable_email = ${email} AND t.estado = 'abierta' AND e.ambiente = ${ambienteActual()}

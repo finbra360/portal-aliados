@@ -30,6 +30,8 @@ export interface EmpresaRow {
    * el negocio viene de un broker (así lo trajo HubSpot) pero no tiene broker asignado.
    */
   broker?: { id: string | null; nombre: string | null } | null;
+  /** Negocios del CRM ya dispersados (aunque su crédito todavía no esté ligado a SIAC). */
+  dispersados?: number;
 }
 
 export interface CreditoEmpresaRow {
@@ -57,17 +59,29 @@ export interface CreditoEmpresaRow {
  * - por_liquidar: algún crédito vigente termina en los próximos 90 días;
  * - activo: tiene créditos vigentes;
  * - ex_cliente: tuvo créditos y ya ninguno está en el listado;
- * - sin_creditos: todavía no tiene créditos en SIAC (prospecto).
+ * - dispersado: sin créditos en SIAC, pero con un negocio dispersado en el CRM que
+ *   todavía no se liga a su crédito (ya es cliente).
+ * - sin_creditos: todavía no tiene créditos ni negocios dispersados: cliente potencial.
  */
-export type EtapaCiclo = "cobranza_especial" | "por_liquidar" | "activo" | "ex_cliente" | "sin_creditos";
+export type EtapaCiclo = "cobranza_especial" | "por_liquidar" | "activo" | "ex_cliente" | "dispersado" | "sin_creditos";
 
 export const ETAPAS_CICLO: Record<EtapaCiclo, string> = {
   activo: "Activo",
   por_liquidar: "Por liquidar",
   cobranza_especial: "Cobranza especial",
   ex_cliente: "Ex cliente",
-  sin_creditos: "Prospecto",
+  dispersado: "Dispersado, por ligar a SIAC",
+  sin_creditos: "Cliente potencial",
 };
+
+/**
+ * Cliente o cliente potencial. Cliente: tiene o tuvo créditos en SIAC (los ex
+ * clientes también) o un negocio dispersado. Potencial: todavía no; vive en el CRM.
+ */
+export const esCliente = (etapa: EtapaCiclo) => etapa !== "sin_creditos";
+
+/** Qué empresas trae una lista: los clientes (Clientes), los potenciales (CRM) o todas (procesos de fondo). */
+export type AlcanceEmpresas = "clientes" | "potenciales" | "todas";
 
 export interface EmpresaListItem extends EmpresaRow {
   creditosVigentes: number;
@@ -180,7 +194,9 @@ export function resumirEmpresa(
         ? "activo"
         : creditos.length
           ? "ex_cliente"
-          : "sin_creditos";
+          : (e.dispersados ?? 0) > 0
+            ? "dispersado"
+            : "sin_creditos";
 
   return {
     ...e,
@@ -204,18 +220,21 @@ export function buildEmpresasLista(
   creditos: CreditoEmpresaRow[],
   umbral: number,
   hoy: string,
-  opts: { filtro: EmpresaFilter; q: string; orden?: EmpresaOrder; yo: string },
+  opts: { filtro: EmpresaFilter; q: string; orden?: EmpresaOrder; yo: string; alcance?: AlcanceEmpresas },
   umbralesSemaforo: UmbralesSemaforo = UMBRALES_SEMAFORO_DEFAULT,
   /** Con esto se calcula la salud de cada empresa; sin esto queda en null. */
   salud?: { relacion: Map<string, RelacionSalud>; ajustes: AjustesSalud },
 ): { items: EmpresaListItem[]; conteos: Record<EmpresaFilter, number>; total: number; totales: { adeudo: number; vencido: number } } {
   const porEmpresa = new Map<string, CreditoEmpresaRow[]>();
   for (const c of creditos) porEmpresa.set(c.empresaId, [...(porEmpresa.get(c.empresaId) ?? []), c]);
-  const todos = empresas.map((e) => {
-    const item = resumirEmpresa(e, porEmpresa.get(e.empresaId) ?? [], umbral, hoy, umbralesSemaforo);
-    if (salud) item.salud = calcularSalud(senalesDe(item, salud.relacion.get(e.empresaId)), salud.ajustes, hoy);
-    return item;
-  });
+  const alcance = opts.alcance ?? "todas";
+  const todos = empresas
+    .map((e) => {
+      const item = resumirEmpresa(e, porEmpresa.get(e.empresaId) ?? [], umbral, hoy, umbralesSemaforo);
+      if (salud) item.salud = calcularSalud(senalesDe(item, salud.relacion.get(e.empresaId)), salud.ajustes, hoy);
+      return item;
+    })
+    .filter((e) => alcance === "todas" || esCliente(e.etapa) === (alcance === "clientes"));
 
   const q = sinAcentos(opts.q.trim());
   const buscados = q

@@ -140,13 +140,13 @@ export default async function ProspectoDetallePage({ params, searchParams }: { p
               <h2 className="font-semibold">Negocio de crédito</h2>
               {negocioId ? (
                 <p className="mt-2 text-sm">
-                  Ya tiene su negocio en Originación.{" "}
+                  Ya tiene su negocio en el CRM.{" "}
                   <Link href={`/backoffice/negocios/${negocioId}`} className="font-semibold text-finbra-purple hover:underline">Ver negocio →</Link>
                 </p>
               ) : comparteConFinbra ? (
                 <form action={crearNegocioAction} className="mt-2 space-y-2">
                   <input type="hidden" name="id" value={p.id} />
-                  <p className="text-xs text-finbra-gray">Crea la empresa prospecto con su contacto y RFC, y lleva monto, plazo, destino y garantía declarados. El prospecto queda como «Convertido».</p>
+                  <p className="text-xs text-finbra-gray">Crea la empresa (cliente potencial) con su contacto y RFC, y lleva monto, plazo, destino y garantía declarados. El prospecto queda como «Convertido».</p>
                   <button type="submit" className="rounded-lg bg-finbra-purple px-4 py-2 text-sm font-semibold text-white hover:bg-finbra-purple/90">Crear negocio</button>
                 </form>
               ) : (

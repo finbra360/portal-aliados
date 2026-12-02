@@ -30,18 +30,19 @@ const NAV: NavEntry[] = [
       { href: "/backoffice/clientes/resumen", label: "Resumen de cartera" },
       { href: "/backoffice/clientes", label: "Todos los clientes", excluir: ["/backoffice/clientes/renovaciones", "/backoffice/clientes/resumen", "/backoffice/clientes/ajustes", "/backoffice/clientes/revisar"] },
       { href: "/backoffice/clientes/renovaciones", label: "Renovaciones" },
-      { href: "/backoffice/clientes/revisar", label: "Empresas por revisar", permiso: "clientes.configurar" },
       { href: "/backoffice/clientes/ajustes", label: "Ajustes", permiso: "clientes.configurar" },
     ],
   },
   {
     type: "group",
-    label: "Originación",
+    label: "CRM",
     icon: <IconTrendingUp />,
     roles: PERMISOS["originacion.ver"].roles,
     items: [
-      { href: "/backoffice/negocios", label: "Negocios", excluir: ["/backoffice/negocios/nuevo"] },
+      { href: "/backoffice/negocios", label: "Negocios", excluir: ["/backoffice/negocios/nuevo", "/backoffice/negocios/potenciales"] },
+      { href: "/backoffice/negocios/potenciales", label: "Clientes potenciales" },
       { href: "/backoffice/negocios/nuevo", label: "Nuevo negocio", permiso: "originacion.operar" },
+      { href: "/backoffice/clientes/revisar", label: "Empresas por revisar", permiso: "clientes.configurar" },
     ],
   },
   {

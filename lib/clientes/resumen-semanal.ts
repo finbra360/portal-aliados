@@ -93,7 +93,7 @@ function lista<T>(xs: T[], max: number, f: (x: T) => string): string {
 /** El mensaje para Slack (mrkdwn). */
 export function armarResumen(d: DatosResumen): string {
   const a = d.actual;
-  const l: string[] = [`*Originación — semana del ${fecha(d.semana.desde)} al ${fecha(d.semana.hasta, true)}*`, ""];
+  const l: string[] = [`*CRM — semana del ${fecha(d.semana.desde)} al ${fecha(d.semana.hasta, true)}*`, ""];
 
   // La semana.
   const origenes = a.porOrigen

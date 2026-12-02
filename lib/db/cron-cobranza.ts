@@ -103,7 +103,7 @@ export async function correrTanda(tanda: Tanda): Promise<Record<string, unknown>
           resumenSemanal = await enviarResumenSemanal({ actor: "cron" });
         } catch (e) {
           resumenSemanal = { error: (e as Error).message };
-          await notifySlack(`:warning: El resumen semanal de originación no se pudo mandar: ${(e as Error).message}`);
+          await notifySlack(`:warning: El resumen semanal del CRM no se pudo mandar: ${(e as Error).message}`);
         }
       }
       return { reporte, resumenSemanal };

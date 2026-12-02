@@ -229,7 +229,7 @@ export async function crearNegocio(p: {
             ORDER BY created_at LIMIT 1
           `
         : [];
-    if (otra && !p.reusarEmpresa) throw new NegocioError(`Ese RFC ya es de ${otra.nombre}: elígela en «Empresa de Clientes».`);
+    if (otra && !p.reusarEmpresa) throw new NegocioError(`Ese RFC ya es de ${otra.nombre}: elígela en «Empresa existente».`);
     if (otra) {
       d.empresa = { id: otra.id as string };
       d.contacto = null;
@@ -409,7 +409,7 @@ export async function moverEnTx(
       const [c] = await tx`
         INSERT INTO broker_colocaciones (broker_id, fecha, monto, comision_apertura_pct, referencia, created_by)
         VALUES (${j.broker_id as string}, ${hoy}, ${Number(n.monto_estimado)}, ${j.comision_apertura_pct === null || j.comision_apertura_pct === undefined ? null : Number(j.comision_apertura_pct)},
-                ${`${n.empresa} (negocio de Originación)`.slice(0, 200)}, ${p.actor})
+                ${`${n.empresa} (negocio del CRM)`.slice(0, 200)}, ${p.actor})
         RETURNING id
       `;
       colocacionId = String(c.id);
