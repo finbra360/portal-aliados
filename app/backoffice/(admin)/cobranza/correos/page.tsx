@@ -57,7 +57,7 @@ export default async function CorreosPage() {
       <div>
         <h1 className="text-2xl font-bold">Correos de cobranza</h1>
         <p className="mt-1 max-w-3xl text-sm text-finbra-gray">
-          Los mismos recordatorios que por WhatsApp, por correo a los correos del deudor (nunca a avales ni referencias). Salen de lunes a viernes después de la foto de las 9:00; lo
+          Los mismos recordatorios que por WhatsApp, por correo a los correos del deudor que marque el equipo en su perfil (si no hay ninguno, al correo que trae SIAC; nunca a avales ni referencias). Salen de lunes a viernes después de la foto de las 9:00; lo
           que tocaría en fin de semana o día inhábil se adelanta al día hábil anterior. Los manda n8n con la cuenta de Gmail &quot;Correo Cobranza&quot;, así que las respuestas llegan
           a ese buzón. Cada interruptor es independiente del de WhatsApp.
         </p>
