@@ -56,4 +56,9 @@ CREATE TABLE IF NOT EXISTS broker_colocaciones (
 
 CREATE INDEX IF NOT EXISTS idx_broker_colocaciones_broker ON broker_colocaciones(broker_id, fecha);
 
+-- % del broker capturado a mano, solo cuando la apertura no está en la tabla
+-- de comisiones (lib/commissions.ts). NULL con apertura fuera de tabla = «sin definir».
+ALTER TABLE broker_colocaciones ADD COLUMN IF NOT EXISTS comision_broker_pct NUMERIC(5,2)
+  CHECK (comision_broker_pct BETWEEN 0 AND 100);
+
 ALTER TABLE broker_colocaciones ENABLE ROW LEVEL SECURITY;

@@ -9,6 +9,7 @@ import {
   normalizarPagado,
   normalizarPct,
   revisarColocacion,
+  validarColocacion,
   type Colocacion,
 } from "./colocacion.ts";
 
@@ -18,6 +19,7 @@ const op = (id: number, brokerId: string, fecha: string, monto: number, extra: P
   fecha,
   monto,
   comisionAperturaPct: 5,
+  comisionBrokerPct: null,
   pagadoTotalidad: false,
   referencia: null,
   ...extra,
@@ -95,4 +97,25 @@ test("revisar la carga: nuevos, ya guardados, brokers inexistentes y errores", (
     { id: "FAPBR002", fecha: "2026-06-16", pct: 4.5, pagado: true },
   );
   assert.match((revisarColocacion("Broker,Fecha\nx,y", brokers, [], "2026-10-15") as { error: string }).error, /ID Broker.*Fecha.*Monto/);
+});
+
+test("% del broker a mano: solo con apertura fuera de la tabla y sin pasarse de la apertura", () => {
+  const base = { brokerId: "B001", fecha: "2026-06-15", monto: "850000" };
+  const v = (aper: string, broker: string) => validarColocacion({ ...base, comisionAperturaPct: aper, comisionBrokerPct: broker }, "2026-12-01");
+  const ok = v("3", "0.75");
+  assert.ok(ok.ok && ok.comisionBrokerPct === 0.75 && ok.comisionAperturaPct === 3);
+  const vacio = v("3", "");
+  assert.ok(vacio.ok && vacio.comisionBrokerPct === null, "sin capturarlo queda por definir");
+  const tabla = v("5", "");
+  assert.ok(tabla.ok && tabla.comisionBrokerPct === null);
+  assert.match((v("5", "2") as { error: string }).error, /sale de la tabla/);
+  assert.match((v("", "1") as { error: string }).error, /primero captura la comisión de apertura/);
+  assert.match((v("3", "4") as { error: string }).error, /no puede ser mayor/);
+  assert.match((v("3", "abc") as { error: string }).error, /% del broker/);
+});
+
+test("stats: el % del broker a mano llega a las operaciones", () => {
+  const s = calcularStats([op(1, "B001", "2026-06-15", 100000, { comisionAperturaPct: 3, comisionBrokerPct: 0.75 })]);
+  assert.equal(s.operaciones[0].comisionBrokerPct, 0.75);
+  assert.equal(calcularStats([op(2, "B001", "2026-06-15", 100000)]).operaciones[0].comisionBrokerPct, undefined);
 });

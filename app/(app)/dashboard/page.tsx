@@ -143,7 +143,7 @@ export default async function DashboardPage() {
               <p className="mt-1 text-3xl font-bold text-finbra-purple">{formatCurrency(comisiones.totalGenerado)}</p>
               {comisiones.countPendienteDefinir > 0 && (
                 <p className="mt-1 text-xs text-finbra-gray">
-                  {comisiones.countPendienteDefinir} operación(es) sin % de apertura capturado todavía
+                  {comisiones.countPendienteDefinir} operación(es) sin % de comisión definido todavía
                 </p>
               )}
             </div>
