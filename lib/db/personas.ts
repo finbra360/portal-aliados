@@ -4,6 +4,7 @@
 // le llegan los recordatorios de cobranza.
 
 import { sql, transaccion } from "@/lib/db";
+import { bajaDelNumero } from "@/lib/collections/store";
 import { logAudit } from "@/lib/db/audit";
 import { ambienteActual } from "@/lib/db/collections";
 import { addManualContact, ContactError } from "@/lib/db/collection-clients";
@@ -72,7 +73,7 @@ export async function getContactos(empresaId: string): Promise<{ personas: Perso
     `,
     sql`SELECT id, contacto_cobranza_id FROM col_clients WHERE empresa_id = ${empresaId}`,
     sql`
-      SELECT k.* FROM col_contacts k JOIN col_clients c ON c.id = k.client_id
+      SELECT k.*, ${bajaDelNumero()} AS baja_numero FROM col_contacts k JOIN col_clients c ON c.id = k.client_id
       WHERE c.empresa_id = ${empresaId}
       ORDER BY k.relacion, k.tipo, k.created_at
     `,
@@ -90,7 +91,7 @@ export async function getContactos(empresaId: string): Promise<{ personas: Perso
         tipo: k.tipo,
         telefonoWhatsapp: k.telefono_whatsapp,
         estatus: k.estatus,
-        bajaWhatsappAt: k.baja_whatsapp_at ? String(k.baja_whatsapp_at) : null,
+        bajaWhatsappAt: k.baja_numero ? String(k.baja_numero) : null,
         esPrincipal: k.es_principal,
         recibeRecordatorios: "recibe_recordatorios" in k ? Boolean(k.recibe_recordatorios) : undefined,
         origen: k.origen,

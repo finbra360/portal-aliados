@@ -19,7 +19,7 @@ import {
   type Recipients,
   type TipoContacto,
 } from "@/lib/collections/contacts";
-import type { Tx } from "@/lib/collections/store";
+import { bajaDelNumero, type Tx } from "@/lib/collections/store";
 import { revisarContactos, type FilaContacto } from "@/lib/collections/contacts-import";
 
 export interface ProfileContact extends ContactLike {
@@ -98,7 +98,8 @@ function mapContact(r: Record<string, unknown>): Omit<ProfileContact, "motivoNoR
     tipo: r.tipo as ContactLike["tipo"],
     telefonoWhatsapp: (r.telefono_whatsapp as string) ?? null,
     estatus: r.estatus as ContactLike["estatus"],
-    bajaWhatsappAt: r.baja_whatsapp_at ? iso(r.baja_whatsapp_at) : null,
+    // La baja es por número (bajaDelNumero): baja_numero cuando la consulta lo trae.
+    bajaWhatsappAt: r.baja_numero ? iso(r.baja_numero) : r.baja_whatsapp_at ? iso(r.baja_whatsapp_at) : null,
     esPrincipal: Boolean(r.es_principal),
     // undefined: la base todavía no tiene la columna (se usa contacto_cobranza_id).
     recibeRecordatorios: "recibe_recordatorios" in r ? Boolean(r.recibe_recordatorios) : undefined,
@@ -138,7 +139,7 @@ export async function getClientProfile(clientId: string): Promise<ClientProfile 
       ORDER BY cr.en_listado DESC, s.total_vencido DESC NULLS LAST, cr.no_credito
     `,
     sql`
-      SELECT * FROM col_contacts WHERE client_id = ${clientId}
+      SELECT k.*, ${bajaDelNumero()} AS baja_numero FROM col_contacts k WHERE k.client_id = ${clientId}
       ORDER BY (relacion = 'titular') DESC, (tipo = 'telefono') DESC, origen DESC, created_at
     `,
     sql`
@@ -245,7 +246,7 @@ const describir = (k: Record<string, unknown>) =>
 /** Carga un contacto y verifica que sea de un cliente del ambiente actual. */
 async function loadContact(tx: Tx, contactId: string) {
   const [k] = await tx`
-    SELECT k.*, c.contacto_cobranza_id
+    SELECT k.*, c.contacto_cobranza_id, ${bajaDelNumero()} AS baja_numero
     FROM col_contacts k JOIN col_clients c ON c.id = k.client_id
     WHERE k.id = ${contactId} AND c.ambiente = ${ambienteActual()}
     FOR UPDATE OF k
@@ -271,7 +272,7 @@ async function closePhoneAlertIfFixed(tx: Tx, clientId: string, actor: string) {
         SELECT 1 FROM col_contacts k
         WHERE k.client_id = c.id AND (COALESCE((to_jsonb(k)->>'recibe_recordatorios')::boolean, k.id = c.contacto_cobranza_id) OR k.es_principal)
           AND k.relacion = 'titular' AND k.tipo = 'telefono' AND k.telefono_whatsapp IS NOT NULL
-          AND k.estatus = 'activo' AND k.baja_whatsapp_at IS NULL
+          AND k.estatus = 'activo' AND ${bajaDelNumero()} IS NULL
       )
   `;
 }
@@ -410,17 +411,32 @@ export async function setContactEstatus(p: { contactId: string; estatus: "activo
     await tx`
       UPDATE col_contacts SET
         estatus = ${p.estatus},
-        baja_whatsapp_at = ${p.estatus === "baja" ? sql`now()` : p.estatus === "activo" ? null : sql`baja_whatsapp_at`},
+        baja_whatsapp_at = ${p.estatus === "baja" ? tx`now()` : p.estatus === "activo" ? null : tx`baja_whatsapp_at`},
         updated_by = ${p.actor}, updated_at = now()
       WHERE id = ${p.contactId}
     `;
+    // La baja de WhatsApp es por número: marcarla aplica a todos los contactos con ese
+    // número, y reactivar uno que estaba de baja la quita de todos.
+    const estabaDeBaja = k.estatus === "baja" || !!k.baja_whatsapp_at || !!k.baja_numero;
+    if (k.telefono_whatsapp && p.estatus === "baja") {
+      await tx`
+        UPDATE col_contacts SET baja_whatsapp_at = now(), updated_by = ${p.actor}, updated_at = now()
+        WHERE telefono_whatsapp = ${k.telefono_whatsapp as string} AND id <> ${p.contactId} AND baja_whatsapp_at IS NULL
+      `;
+    } else if (k.telefono_whatsapp && p.estatus === "activo" && estabaDeBaja) {
+      await tx`
+        UPDATE col_contacts SET baja_whatsapp_at = NULL, estatus = CASE WHEN estatus = 'baja' THEN 'activo' ELSE estatus END,
+               updated_by = ${p.actor}, updated_at = now()
+        WHERE telefono_whatsapp = ${k.telefono_whatsapp as string} AND id <> ${p.contactId}
+          AND (baja_whatsapp_at IS NOT NULL OR estatus = 'baja')
+      `;
+    }
     await activity(tx, clientId, `${describir(k)} marcado como ${ESTATUS_LABEL[p.estatus]}`, p.actor, { contactId: p.contactId, estatus: p.estatus });
     await closePhoneAlertIfFixed(tx, clientId, p.actor);
   });
   await logAudit({ actorEmail: p.actor, action: "cobranza_contacto_estatus", entityType: "col_contact", entityId: p.contactId, metadata: { estatus: p.estatus, clientId } });
 }
 
-/** Agrega un contacto que no está en SIAC. Opcionalmente lo vuelve el que recibe los recordatorios. */
 /**
  * Corrige un contacto: nombre y notas en cualquiera (también los de SIAC, que
  * no traen nombre); el teléfono o correo solo en los que agregó el equipo (los
@@ -468,6 +484,7 @@ export async function editarContacto(p: { contactId: string; nombre: string; not
   await logAudit({ actorEmail: p.actor, action: "cobranza_contacto_editado", entityType: "col_contact", entityId: p.contactId, metadata: { clientId } });
 }
 
+/** Agrega un contacto que no está en SIAC. Opcionalmente lo marca para recibir los recordatorios. */
 export async function addManualContact(p: {
   clientId: string;
   tipo: "telefono" | "email";

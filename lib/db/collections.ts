@@ -3,7 +3,7 @@
 
 import { cache } from "react";
 import { sql } from "@/lib/db";
-import { getSetting, tieneDestinatarioValido } from "@/lib/collections/store";
+import { bajaDelNumero, getSetting, tieneDestinatarioValido } from "@/lib/collections/store";
 import { UMBRAL_MORA_DEFAULT, fechaMexico } from "@/lib/collections/rules";
 import { summarizeCollected, summarizePortfolio, type PhotoRow } from "@/lib/collections/portfolio";
 import { buildQueue, type QueueClient } from "@/lib/collections/queue";
@@ -202,7 +202,7 @@ export async function getClientsList(fechaCorte: string | null, opts: { filtro: 
       GROUP BY c.id
     `,
     sql`
-      SELECT k.id, k.client_id, k.relacion, k.rol, k.tipo, k.telefono_whatsapp, k.estatus, k.baja_whatsapp_at,
+      SELECT k.id, k.client_id, k.relacion, k.rol, k.tipo, k.telefono_whatsapp, k.estatus, ${bajaDelNumero()} AS baja_whatsapp_at,
              k.es_principal, k.valor_original, k.nombre_contacto, (to_jsonb(k)->>'recibe_recordatorios')::boolean AS recibe
       FROM col_contacts k JOIN col_clients c ON c.id = k.client_id
       WHERE c.ambiente = ${ambiente}
