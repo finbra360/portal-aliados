@@ -7,13 +7,15 @@ import { ambienteActual } from "@/lib/db/collections";
 import {
   TIPOS_CONTACTO,
   chooseRecipient,
+  chooseCorreos,
   chooseRecipients,
   marcarAgregando,
-  motivoNoRecibe,
+  motivoNoRecibeCanal,
   tipoDe,
   validarContactoNuevo,
   type ContactLike,
   type Recipient,
+  type Correos,
   type Recipients,
   type TipoContacto,
 } from "@/lib/collections/contacts";
@@ -46,6 +48,8 @@ export interface ClientProfile {
   recipient: Recipient;
   /** Todos los números que reciben los recordatorios por WhatsApp. */
   recipients: Recipients;
+  /** A qué correos van los recordatorios por correo. */
+  correosRecordatorio: Correos;
   /** La base ya tiene la marca de varios destinatarios (recibe_recordatorios). */
   variosDestinatarios: boolean;
   creditos: {
@@ -166,7 +170,7 @@ export async function getClientProfile(clientId: string): Promise<ClientProfile 
 
   const cs: ProfileContact[] = contactos.map((r) => {
     const base = mapContact(r);
-    return { ...base, tipoContacto: tipoDe(base), motivoNoRecibe: motivoNoRecibe(base) };
+    return { ...base, tipoContacto: tipoDe(base), motivoNoRecibe: motivoNoRecibeCanal(base) };
   });
   const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
 
@@ -189,6 +193,7 @@ export async function getClientProfile(clientId: string): Promise<ClientProfile 
         : null,
     recipient: chooseRecipient(cs, c.contacto_cobranza_id),
     recipients: chooseRecipients(cs, c.contacto_cobranza_id),
+    correosRecordatorio: chooseCorreos(cs),
     variosDestinatarios: contactos.length ? contactos.some((r) => "recibe_recordatorios" in r) : await hayMarca(sql),
     creditos: creditos.map((r) => ({
       id: r.id,
@@ -317,7 +322,7 @@ export async function setRecibeRecordatorios(p: { contactId: string; recibe: boo
     const k = await loadContact(tx, p.contactId);
     clientId = k.client_id;
     if (p.recibe) {
-      const motivo = motivoNoRecibe(mapContact(k));
+      const motivo = motivoNoRecibeCanal(mapContact(k));
       if (motivo) throw new ContactError(`No puede recibir los recordatorios: ${motivo.toLowerCase()}`);
     }
     if (p.recibe) await agregarDestinatario(tx, { clientId, contactId: p.contactId, actor: p.actor });
@@ -479,8 +484,8 @@ export async function addManualContact(p: {
   if (!v.ok) throw new ContactError(v.error);
   const tipo = TIPOS_CONTACTO[p.tipoContacto];
   if (!tipo) throw new ContactError("Tipo de contacto no válido");
-  if (p.usarParaRecordatorios && (!tipo.deudor || p.tipo !== "telefono")) {
-    throw new ContactError("Solo un teléfono de alguien del deudor puede recibir los recordatorios");
+  if (p.usarParaRecordatorios && !tipo.deudor) {
+    throw new ContactError("Solo un contacto del deudor puede recibir los recordatorios");
   }
 
   let contactId = "";

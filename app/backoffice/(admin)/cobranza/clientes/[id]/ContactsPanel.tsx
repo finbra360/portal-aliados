@@ -79,7 +79,7 @@ function ContactRow({
   clientId: string;
   c: ProfileContact;
   esDestinatario: boolean;
-  origenDestinatario: "equipo" | "siac" | null;
+  origenDestinatario: "equipo" | "siac" | "todos" | null;
   /** El equipo lo marcó para recibir los recordatorios. */
   marcado: boolean;
 }) {
@@ -193,7 +193,7 @@ function ContactRow({
           )}
         </div>
       </div>
-      {!esDestinatario && c.motivoNoRecibe && c.relacion === "titular" && c.tipo === "telefono" && (
+      {!esDestinatario && c.motivoNoRecibe && c.relacion === "titular" && (
         <p className="mt-2 text-xs text-finbra-gray">No puede recibir recordatorios: {c.motivoNoRecibe.toLowerCase()}.</p>
       )}
       {editando && <EditarContacto clientId={clientId} c={c} onListo={() => setEditando(false)} />}
@@ -214,7 +214,7 @@ function AddContactForm({ clientId }: { clientId: string }) {
     },
     null,
   );
-  const puedeRecibir = tipo === "telefono" && TIPOS_CONTACTO[tipoContacto].deudor;
+  const puedeRecibir = TIPOS_CONTACTO[tipoContacto].deudor;
 
   if (!abierto) {
     return (
@@ -275,11 +275,13 @@ export default function ContactsPanel({
   clientId,
   contactos,
   recipients,
+  correos,
   elegidoPor,
 }: {
   clientId: string;
   contactos: ProfileContact[];
   recipients: { contactIds: string[]; origen: "equipo" | "siac" | null; aviso: string | null };
+  correos: { contactIds: string[]; correos: string[]; origen: "equipo" | "siac" | "todos" | null };
   elegidoPor: { por: string | null; at: string | null };
 }) {
   const [pending, start] = useTransition();
@@ -289,6 +291,8 @@ export default function ContactsPanel({
   const destinatario = destinatarios[0];
   // Marcado por el equipo: con la columna nueva, su marca; antes, el elegido (origen equipo).
   const marcado = (c: ProfileContact) => (c.recibeRecordatorios !== undefined ? c.recibeRecordatorios : recipients.origen === "equipo" && recipients.contactIds.includes(c.id));
+  const recibe = (c: ProfileContact) => (c.tipo === "email" ? correos.contactIds.includes(c.id) : recipients.contactIds.includes(c.id));
+  const origenDe = (c: ProfileContact) => (c.tipo === "email" ? correos.origen : recipients.origen);
 
   return (
     <div className="space-y-4">
@@ -318,6 +322,18 @@ export default function ContactsPanel({
           <p><strong>Este cliente no tiene a quién mandarle recordatorios.</strong> Marca o agrega un teléfono del deudor con 10 dígitos.</p>
         )}
         {recipients.aviso && destinatario && <p className="mt-1 text-amber-800">{recipients.aviso}</p>}
+        <p className="mt-2">
+          {correos.correos.length ? (
+            <>
+              Los recordatorios por correo van a <strong>{correos.correos.join(", ")}</strong>.{" "}
+              <span className="text-finbra-gray">
+                {correos.origen === "equipo" ? "Los marcó el equipo." : correos.origen === "siac" ? "Es el correo de SIAC; marca abajo otros si deben recibirlos." : ""}
+              </span>
+            </>
+          ) : (
+            <span className="text-finbra-gray">Sin correo para recordatorios: marca o agrega un correo del deudor.</span>
+          )}
+        </p>
         {recipients.origen === "equipo" && (
           <button
             type="button"
@@ -341,8 +357,8 @@ export default function ContactsPanel({
                 key={c.id}
                 clientId={clientId}
                 c={c}
-                esDestinatario={recipients.contactIds.includes(c.id)}
-                origenDestinatario={recipients.origen}
+                esDestinatario={recibe(c)}
+                origenDestinatario={origenDe(c)}
                 marcado={marcado(c)}
               />
             ))}
