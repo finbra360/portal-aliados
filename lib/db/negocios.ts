@@ -319,7 +319,9 @@ export async function cargarProceso(q: Tx, id: string, j: Record<string, unknown
   // Una tras otra: dentro de una transacción la conexión es una sola.
   const [ajuste] = await q`SELECT value FROM crm_settings WHERE key = 'expediente'`;
   const marcados = await q`SELECT clave, estado FROM crm_negocio_documentos WHERE negocio_id = ${id}`;
-  const [decision] = await q`SELECT decision FROM crm_negocio_decisiones WHERE negocio_id = ${id} ORDER BY decidido_at DESC, id DESC LIMIT 1`;
+  const [decision] = await q`
+    SELECT decision, monto, tasa_anual, plazo_meses FROM crm_negocio_decisiones WHERE negocio_id = ${id} ORDER BY decidido_at DESC, id DESC LIMIT 1
+  `;
   const producto = j.producto as Producto | null;
   const lista = producto ? listasDesdeAjuste(ajuste?.value)[producto] : [];
   const docs = documentosDelNegocio(
@@ -339,6 +341,10 @@ export async function cargarProceso(q: Tx, id: string, j: Record<string, unknown
     // Sin producto no hay lista: el requisito de producto ya lo detiene antes.
     documentosPendientes: producto ? documentosPendientes(docs) : 0,
     decision: (decision?.decision as DecisionComite) ?? null,
+    aprobado:
+      decision?.decision === "aprobado"
+        ? { monto: Number(decision.monto), tasaAnual: Number(decision.tasa_anual), plazoMeses: Number(decision.plazo_meses) }
+        : null,
   };
 }
 
@@ -359,6 +365,7 @@ export async function moverEnTx(
       WHERE n.id = ${p.id} AND n.ambiente = ${ambienteActual()} FOR UPDATE OF n
     `;
     if (!n) throw new NegocioError("Ese negocio no existe.");
+    const proceso = await cargarProceso(tx, p.id, (n.j ?? {}) as Record<string, unknown>);
     const v = validarCambioEtapa(
       n.etapa as EtapaNegocio,
       p.etapa,
@@ -371,7 +378,7 @@ export async function moverEnTx(
         destino: n.destino ?? null,
         garantiaTipo: n.garantia_tipo ?? null,
         rfcEmpresa: n.rfc ?? null,
-        proceso: await cargarProceso(tx, p.id, (n.j ?? {}) as Record<string, unknown>),
+        proceso,
       },
       p.porComite,
     );
@@ -405,10 +412,12 @@ export async function moverEnTx(
     // Dispersado de un broker: su colocación (comisiones y rankings), una sola vez.
     let colocacionId: string | null = null;
     const j = (n.j ?? {}) as Record<string, unknown>;
-    if (d.etapa === "dispersado" && j.broker_id && !j.colocacion_id && n.monto_estimado !== null) {
+    // Monto de la colocación: el que aprobó el comité; si no hubo comité, el de la oferta o el estimado.
+    const montoColocacion = proceso?.aprobado?.monto ?? numero(j.oferta_monto) ?? (n.monto_estimado === null ? null : Number(n.monto_estimado));
+    if (d.etapa === "dispersado" && j.broker_id && !j.colocacion_id && montoColocacion !== null) {
       const [c] = await tx`
         INSERT INTO broker_colocaciones (broker_id, fecha, monto, comision_apertura_pct, referencia, created_by)
-        VALUES (${j.broker_id as string}, ${hoy}, ${Number(n.monto_estimado)}, ${j.comision_apertura_pct === null || j.comision_apertura_pct === undefined ? null : Number(j.comision_apertura_pct)},
+        VALUES (${j.broker_id as string}, ${hoy}, ${montoColocacion}, ${j.comision_apertura_pct === null || j.comision_apertura_pct === undefined ? null : Number(j.comision_apertura_pct)},
                 ${`${n.empresa} (negocio del CRM)`.slice(0, 200)}, ${p.actor})
         RETURNING id
       `;
@@ -426,6 +435,7 @@ export async function guardarSolicitud(p: { id: string; datos: DatosSolicitud; a
     FROM crm_negocios_credito n WHERE id = ${p.id} AND ambiente = ${ambienteActual()}
   `;
   if (!antes) throw new NegocioError("Ese negocio no existe.");
+  if (antes.j?.etapa === "dispersado") throw new NegocioError("El negocio ya está dispersado; la solicitud ya no cambia.");
   // Con la fase O5 la comisión se captura en la oferta, no en la solicitud.
   const conComision = "comision_apertura_pct" in (antes.j ?? {}) && !tieneProceso(antes.j);
   const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
@@ -443,6 +453,9 @@ export async function guardarSolicitud(p: { id: string; datos: DatosSolicitud; a
   ];
   const cambios = Object.fromEntries(pares.filter(([, a, b]) => a !== b).map(([k, a, b]) => [k, { antes: a, despues: b }]));
   if (Object.keys(cambios).length === 0) return false;
+  if (antes.j?.etapa === "formalizacion" && (cambios.monto_estimado || cambios.plazo_meses)) {
+    throw new NegocioError("Ya lo aprobó el comité: el monto y el plazo no cambian en Formalización. Si cambiaron, regrésalo a Comité.");
+  }
   await sql`
     UPDATE crm_negocios_credito SET
       producto = ${d.producto}, monto_estimado = ${d.montoEstimado}, plazo_meses = ${d.plazoMeses}, destino = ${d.destino},

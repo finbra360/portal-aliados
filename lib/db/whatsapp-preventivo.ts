@@ -92,6 +92,8 @@ export async function candidatosPreventivos(fechaCorte: string, hoy: string, umb
              to_char(c.pausa_hasta, 'YYYY-MM-DD') AS pausa_hasta,
              to_char(CASE WHEN p.proximo_vencimiento = ${hoy}::date AND s.antiguedad = 0 THEN ${hoy}::date ELSE s.proximo_vencimiento END, 'YYYY-MM-DD') AS proximo_vencimiento,
              s.monto_siguiente_vencimiento,
+             -- Vence hoy: la foto ya trae el vencimiento del mes siguiente y la cuota de hoy como vencida con 0 días.
+             (p.proximo_vencimiento = ${hoy}::date AND s.antiguedad = 0) AS vence_hoy, s.total_vencido AS cuota_de_hoy,
              to_char(s.fecha_ultimo_pago, 'YYYY-MM-DD') AS fecha_ultimo_pago,
              k.vencido, k.veces, k.atraso,
              (SELECT row_to_json(a) FROM (SELECT banco, beneficiario, clabe FROM col_payment_accounts WHERE id = c.cuenta_pago_id AND activa) a) AS cuenta
@@ -134,7 +136,13 @@ export async function candidatosPreventivos(fechaCorte: string, hoy: string, umb
       correos: contactos.get(c.client_id)?.correos ?? [],
       yaSeIntento: etapa ? enviados.has(dedupeKey(c.id, etapa, c.proximo_vencimiento)) : false,
       // MontoSiguienteVencimiento de la foto (Listado Personalizado); si no vino, lo que se le preguntó a SIAC aparte.
-      monto: c.monto_siguiente_vencimiento !== null ? Number(c.monto_siguiente_vencimiento) : (montos.get(c.id) ?? null),
+      // El día del pago, la cuota de hoy es lo vencido con 0 días (MontoSiguienteVencimiento ya es la del mes siguiente).
+      monto:
+        c.vence_hoy && c.cuota_de_hoy !== null && Number(c.cuota_de_hoy) > 0
+          ? Number(c.cuota_de_hoy)
+          : c.monto_siguiente_vencimiento !== null
+            ? Number(c.monto_siguiente_vencimiento)
+            : (montos.get(c.id) ?? null),
       cuenta: c.cuenta,
     };
   });

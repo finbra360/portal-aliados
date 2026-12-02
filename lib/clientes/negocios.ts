@@ -283,7 +283,22 @@ export interface DatosProceso {
   documentosPendientes: number;
   /** Última decisión del comité. */
   decision: DecisionComite | null;
+  /** Lo que aprobó el comité en su última decisión, si fue aprobado. */
+  aprobado?: { monto: number; tasaAnual: number; plazoMeses: number } | null;
 }
+
+/**
+ * La oferta es la que aprobó el comité (o no hay aprobación). Si alguien cambió
+ * monto, tasa o plazo después, el negocio no avanza a Formalización ni se
+ * dispersa: tiene que volver a Comité por una nueva decisión.
+ */
+export function ofertaComoAprobada(p: Pick<DatosProceso, "ofertaMonto" | "ofertaTasaAnual" | "ofertaPlazoMeses" | "aprobado">): boolean {
+  const a = p.aprobado;
+  if (!a) return true;
+  return p.ofertaMonto === a.monto && p.ofertaTasaAnual === a.tasaAnual && p.ofertaPlazoMeses === a.plazoMeses;
+}
+
+const TEXTO_COMO_APROBADA = "que la oferta sea la que aprobó el comité (si cambió monto, tasa o plazo, regrésalo a Comité por una nueva decisión)";
 
 /** Datos mínimos de cada etapa; las siguientes heredan los de las anteriores. */
 const REQUISITOS: { desde: EtapaNegocio; texto: string; cumple: (n: ParaRequisitos) => boolean }[] = [
@@ -317,6 +332,9 @@ const PASOS: { desde: EtapaNegocio; texto: (p: DatosProceso) => string; cumple: 
     cumple: (p) => p.documentosPendientes === 0,
   },
   { desde: "formalizacion", texto: () => "la aprobación del comité", cumple: (p) => p.decision === "aprobado" },
+  { desde: "formalizacion", texto: () => TEXTO_COMO_APROBADA, cumple: (p) => ofertaComoAprobada(p) },
+  // También al dispersar desde Formalización (ese paso ya se había cruzado).
+  { desde: "dispersado", texto: () => TEXTO_COMO_APROBADA, cumple: (p) => ofertaComoAprobada(p) },
 ];
 
 /**
