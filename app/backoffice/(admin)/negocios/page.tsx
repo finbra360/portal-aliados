@@ -32,7 +32,7 @@ const pestana = (activa: boolean) =>
 export default async function NegociosPage({ searchParams }: { searchParams: Promise<{ vista?: string; filtro?: string; etapa?: string; origen?: string }> }) {
   const session = await getAdminSession();
   if (!puede(session, "originacion.ver")) {
-    return <EmptyState title="No tienes acceso a Negocios" description="Tu rol no puede ver la originación. Si la necesitas, pídele a un Super Admin que cambie tu rol en Usuarios." />;
+    return <EmptyState title="No tienes acceso a Negocios" description="Tu rol no puede ver el CRM. Si lo necesitas, pídele a un Super Admin que cambie tu rol en Usuarios." />;
   }
   const sp = await searchParams;
   const vista: Vista = sp.vista === "lista" ? "lista" : "tablero";

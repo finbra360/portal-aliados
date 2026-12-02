@@ -322,7 +322,7 @@ Ojo: al archivo le faltan ${info.faltan.map((x) => `«${x.columna}»`).join(", "
                       <td className="px-3 py-2 align-top">
                         <p className="font-medium">{f.nombre}</p>
                         <p className="text-xs text-finbra-gray">
-                          {x.empresa ? <>Empresa de Clientes: {x.empresa.nombre}</> : <>Empresa nueva (prospecto): {f.empresa}</>}
+                          {x.empresa ? <>Empresa existente: {x.empresa.nombre}</> : <>Empresa nueva (cliente potencial): {f.empresa}</>}
                         </p>
                         {x.yaImportado && <p className="text-xs font-semibold text-emerald-700">Ya importado</p>}
                         {x.problema && <p className="text-xs font-semibold text-red-700">{x.problema}</p>}

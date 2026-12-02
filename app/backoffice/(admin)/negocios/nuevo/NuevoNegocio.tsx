@@ -10,7 +10,7 @@ const etiqueta = "block text-sm font-medium";
 type EmpresaOpcion = { id: string; nombre: string; rfc: string | null; esCliente: boolean };
 
 /**
- * Formulario de alta. Con «Empresa de Clientes» se elige una que ya existe; con
+ * Formulario de alta. Con «Empresa existente» se elige una que ya existe; con
  * «Empresa nueva» se da de alta como prospecto junto con su contacto.
  */
 export default function NuevoNegocio({
@@ -39,7 +39,7 @@ export default function NuevoNegocio({
         <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="De qué empresa es">
           {(
             [
-              ["existente", "Empresa de Clientes"],
+              ["existente", "Empresa existente"],
               ["nueva", "Empresa nueva"],
             ] as const
           ).map(([v, t]) => (

@@ -309,7 +309,7 @@ export function planEstancados(negocios: NegocioPlaybook[], dias: number, hoy: s
       creditId: null,
       dedupeKey: `playbook:estancado:${n.id}:${n.etapa}:${desde}`,
       titulo: `Negocio sin movimiento: ${lleva} días en ${n.etapaLabel}`,
-      descripcion: `El negocio lleva ${lleva} días en ${n.etapaLabel}. Muévelo, posponlo con fecha o ciérralo (Originación → Negocios).`,
+      descripcion: `El negocio lleva ${lleva} días en ${n.etapaLabel}. Muévelo, posponlo con fecha o ciérralo (CRM → Negocios).`,
       tipo: "seguimiento",
       venceEl: hoy,
       responsableEmail: n.responsableEmail,

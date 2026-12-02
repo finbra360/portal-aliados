@@ -23,6 +23,7 @@ import { ORIGENES_NEGOCIO, TIPOS_NEGOCIO } from "@/lib/clientes/negocios";
 import EtapaNegocioChip from "../../negocios/EtapaNegocioChip";
 import EditarEmpresa from "./EditarEmpresa";
 import JuntarEmpresa from "./JuntarEmpresa";
+import { esPotencial } from "@/lib/db/potenciales";
 import { opcionesParaJuntar } from "@/lib/db/juntar-empresas";
 import ContactosEmpresa from "./ContactosEmpresa";
 import RegistrarActividad from "./RegistrarActividad";
@@ -359,7 +360,10 @@ export default async function FichaClientePage({ params, searchParams }: { param
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const { tab, f } = await searchParams;
-  const pestana: Pestana = PESTANAS.some((p) => p.value === tab) ? (tab as Pestana) : "resumen";
+  // Cliente potencial (CRM): abre en Negocios, sin pestaña de créditos y regresa a Clientes potenciales.
+  const potencial = await esPotencial(id).catch(() => false);
+  const pestanas = PESTANAS.filter((p) => !(potencial && p.value === "creditos"));
+  const pestana: Pestana = pestanas.some((p) => p.value === tab) ? (tab as Pestana) : potencial ? "negocios" : "resumen";
   const filtro = FILTROS_HISTORIAL.find((x) => x.value === f)?.value ?? "todo";
 
   let ficha: Awaited<ReturnType<typeof getEmpresa>>;
@@ -402,7 +406,11 @@ export default async function FichaClientePage({ params, searchParams }: { param
   return (
     <div className="space-y-6">
       <div>
-        <Link href={BASE} className="text-sm text-finbra-purple hover:underline">← Clientes</Link>
+        {potencial ? (
+          <Link href="/backoffice/negocios/potenciales" className="text-sm text-finbra-purple hover:underline">← Clientes potenciales</Link>
+        ) : (
+          <Link href={BASE} className="text-sm text-finbra-purple hover:underline">← Clientes</Link>
+        )}
         <div className="mt-2 flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0 space-y-1">
             <h1 className="text-2xl font-bold">{e.nombre}</h1>
@@ -437,13 +445,13 @@ export default async function FichaClientePage({ params, searchParams }: { param
           </div>
         </div>
       </div>
-      <PhotoBanner status={status} />
+      {!potencial && <PhotoBanner status={status} />}
 
       <nav aria-label="Secciones de la ficha" className="flex flex-wrap gap-1 border-b border-black/10">
-        {PESTANAS.map((p) => (
+        {pestanas.map((p) => (
           <Link
             key={p.value}
-            href={p.value === "resumen" ? `${BASE}/${id}` : `${BASE}/${id}?tab=${p.value}`}
+            href={p.value === "resumen" && !potencial ? `${BASE}/${id}` : `${BASE}/${id}?tab=${p.value}`}
             aria-current={pestana === p.value ? "page" : undefined}
             className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium ${pestana === p.value ? "border-finbra-purple text-finbra-purple-700" : "border-transparent text-finbra-gray hover:text-black"}`}
           >
@@ -814,7 +822,7 @@ export default async function FichaClientePage({ params, searchParams }: { param
         </Card>
       )}
 
-      {pestana === "datos" && puede(session, "clientes.configurar") && contactos.clientes.length === 0 && (
+      {pestana === "datos" && puede(session, "clientes.configurar") && clientes.length === 0 && (
         <Card className="space-y-3">
           <div>
             <h2 className="text-lg font-bold">Juntar con otra empresa</h2>

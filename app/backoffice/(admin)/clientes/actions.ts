@@ -14,6 +14,7 @@ export async function asignarEjecutivoAction(ids: string[], email: string | null
   try {
     const n = await asignarEjecutivo({ ids, email, actor: admin.email });
     revalidatePath("/backoffice/clientes", "layout");
+    revalidatePath("/backoffice/negocios", "layout");
     revalidatePath("/backoffice/inicio");
     const sinCambio = ids.length - n;
     return {

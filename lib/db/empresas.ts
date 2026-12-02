@@ -12,7 +12,7 @@ import {
   buildEmpresasLista,
   resumirEmpresa,
   type CreditoEmpresaRow,
-  type EmpresaFilter,
+  type AlcanceEmpresas, type EmpresaFilter,
   type EmpresaOrder,
   type EmpresaRow,
 } from "@/lib/clientes/lista";
@@ -79,6 +79,18 @@ export async function brokersDeEmpresas(empresaId?: string): Promise<Map<string,
   );
 }
 
+/** Negocios dispersados por empresa (las que ya son clientes aunque su crédito no esté ligado a SIAC). */
+export async function dispersadosPorEmpresa(empresaId?: string): Promise<Map<string, number>> {
+  const [{ hay }] = await sql`SELECT to_regclass('public.crm_negocios_credito') IS NOT NULL AS hay`;
+  if (!hay) return new Map();
+  const filas = await sql`
+    SELECT empresa_id, count(*)::int AS n FROM crm_negocios_credito
+    WHERE ambiente = ${ambienteActual()} AND etapa = 'dispersado' ${empresaId ? sql`AND empresa_id = ${empresaId}` : sql``}
+    GROUP BY empresa_id
+  `;
+  return new Map(filas.map((f) => [f.empresa_id as string, f.n as number]));
+}
+
 // Fragmento nuevo en cada consulta: un fragmento de postgres.js no se reutiliza.
 const empresaSelect = () => sql`
   SELECT e.id, e.nombre, e.razon_social, e.rfc, e.industria, e.ejecutivo_email, a.nombre AS ejecutivo_nombre,
@@ -94,9 +106,12 @@ const empresaSelect = () => sql`
  * Clientes. También regresa la relación de cada empresa (contacto, cuenta de
  * pago…), para que quien la necesite no la vuelva a consultar.
  */
-export async function getEmpresasLista(fechaCorte: string | null, opts: { filtro: EmpresaFilter; q: string; orden: EmpresaOrder; yo: string }) {
+export async function getEmpresasLista(
+  fechaCorte: string | null,
+  opts: { filtro: EmpresaFilter; q: string; orden: EmpresaOrder; yo: string; alcance?: AlcanceEmpresas },
+) {
   const ambiente = ambienteActual();
-  const [empresas, creditos, umbral, umbralesSemaforo, ajustesSalud, brokers] = await Promise.all([
+  const [empresas, creditos, umbral, umbralesSemaforo, ajustesSalud, brokers, dispersados] = await Promise.all([
     sql`${empresaSelect()} WHERE e.ambiente = ${ambiente} GROUP BY e.id, a.nombre`,
     sql`
       SELECT c.empresa_id, cr.id, cr.no_credito, cr.en_listado, cr.etapa_manual, cr.monto_credito,
@@ -112,8 +127,9 @@ export async function getEmpresasLista(fechaCorte: string | null, opts: { filtro
     getUmbralesSemaforo(),
     getAjustesSalud(),
     brokersDeEmpresas(),
+    dispersadosPorEmpresa(),
   ]);
-  const filas = empresas.map((r) => ({ ...mapEmpresa(r), broker: brokers.get(r.id as string) ?? null }));
+  const filas = empresas.map((r) => ({ ...mapEmpresa(r), broker: brokers.get(r.id as string) ?? null, dispersados: dispersados.get(r.id as string) ?? 0 }));
   const relacion = await relacionDeEmpresas(
     filas.map((e) => e.empresaId),
     ajustesSalud,
@@ -149,7 +165,7 @@ export async function getEmpresa(id: string) {
   `;
   if (!e) return null;
 
-  const [clientes, creditos, umbral, umbralesSemaforo, salud] = await Promise.all([
+  const [clientes, creditos, umbral, umbralesSemaforo, salud, dispersados] = await Promise.all([
     sql`SELECT id, numero_cliente, nombre FROM col_clients WHERE empresa_id = ${id} ORDER BY numero_cliente`,
     sql`
       SELECT c.empresa_id, cr.id, cr.client_id, c.numero_cliente, cr.no_credito, cr.tipo_credito, cr.en_listado, cr.etapa_manual,
@@ -172,6 +188,7 @@ export async function getEmpresa(id: string) {
     getSetting("umbral_mora", UMBRAL_MORA_DEFAULT),
     getUmbralesSemaforo(),
     getAjustesSalud().then(async (ajustes) => ({ ajustes, relacion: (await relacionDeEmpresas([id], ajustes)).get(id) })),
+    dispersadosPorEmpresa(id),
   ]);
 
   // Un crédito que ya salió del listado conserva su última foto: sus montos ya no cuentan.
@@ -195,7 +212,7 @@ export async function getEmpresa(id: string) {
   });
 
   const hoy = fechaMexico();
-  const resumen = resumirEmpresa(mapEmpresa(e), fichaCreditos, umbral, hoy, umbralesSemaforo);
+  const resumen = resumirEmpresa({ ...mapEmpresa(e), dispersados: dispersados.get(id) ?? 0 }, fichaCreditos, umbral, hoy, umbralesSemaforo);
   resumen.salud = calcularSalud(senalesDe(resumen, salud.relacion), salud.ajustes, hoy);
 
   return {

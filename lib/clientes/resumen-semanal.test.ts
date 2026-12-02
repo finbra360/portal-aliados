@@ -79,7 +79,7 @@ const base: DatosResumen = {
 
 test("el mensaje trae la semana, el embudo de hoy, lo que hay que atender y las ligas", () => {
   const t = armarResumen(base);
-  assert.match(t, /^\*Originación — semana del 23 nov al 29 nov 2026\*/);
+  assert.match(t, /^\*CRM — semana del 23 nov al 29 nov 2026\*/);
   assert.match(t, /Entraron \*3 negocios\* \(igual que la semana anterior\) — Broker 2, Página web 1/);
   assert.match(t, /\*4 avances\* de etapa/);
   assert.match(t, /Se dispersaron \*1\* por \*\$900,000\* \(semana anterior: 0\)/);

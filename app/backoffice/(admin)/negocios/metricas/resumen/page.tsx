@@ -27,7 +27,7 @@ function RenglonSlack({ texto }: { texto: string }) {
 export default async function ResumenSemanalPage() {
   const session = await getAdminSession();
   if (!puede(session, "originacion.ver")) {
-    return <EmptyState title="No tienes acceso a Negocios" description="Tu rol no puede ver la originación." />;
+    return <EmptyState title="No tienes acceso a Negocios" description="Tu rol no puede ver el CRM." />;
   }
   let r: Awaited<ReturnType<typeof getResumenSemanal>>;
   try {
