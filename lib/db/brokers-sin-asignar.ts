@@ -6,6 +6,7 @@
 
 import { sql } from "@/lib/db";
 import { logAudit } from "@/lib/db/audit";
+import { agregarALista } from "@/lib/db/listas-crm";
 import { ambienteActual } from "@/lib/db/collections";
 import { operacionesSonNegocios } from "@/lib/db/operations";
 import { NegocioError, brokersParaNegocio } from "@/lib/db/negocios";
@@ -84,14 +85,12 @@ export async function marcarRenovacionSinBroker(p: { id: string; actor: string }
   const [n] = await sql`SELECT origen FROM crm_negocios_credito WHERE id = ${p.id} AND ambiente = ${ambienteActual()}`;
   if (!n) throw new NegocioError("Ese negocio no existe.");
   if (n.origen !== "renovacion") throw new NegocioError("Solo las renovaciones se marcan como «No es de broker»; a este cámbiale el origen en su ficha.");
-  const ids = await descartadas();
-  if (ids.has(p.id)) return;
-  ids.add(p.id);
-  await sql`
-    INSERT INTO crm_settings (key, value, descripcion, updated_by, updated_at)
-    VALUES (${CLAVE_DESCARTADAS}, ${JSON.stringify({ ids: [...ids] })}::text::jsonb,
-            'Renovaciones que se revisaron en Negocios → Brokers sin asignar y no son de ningún broker.', ${p.actor}, now())
-    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()
-  `;
+  const agregado = await agregarALista({
+    clave: CLAVE_DESCARTADAS,
+    id: p.id,
+    descripcion: "Renovaciones que se revisaron en CRM → Brokers sin asignar y no son de ningún broker.",
+    actor: p.actor,
+  });
+  if (!agregado) return;
   await logAudit({ actorEmail: p.actor, action: "renovacion_sin_broker", entityType: "negocio", entityId: p.id });
 }

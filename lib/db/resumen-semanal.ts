@@ -66,21 +66,33 @@ export async function enviarResumenSemanal(p: { forzar?: boolean; actor: string 
   if (!url) return { enviado: false, motivo: "Falta SLACK_ONBOARDING_WEBHOOK_URL en Vercel." };
   const { semana, texto } = await getResumenSemanal();
   const [ultimo] = await sql`SELECT value FROM crm_settings WHERE key = ${CLAVE}`;
-  if (!p.forzar && (ultimo?.value as { semana?: string } | undefined)?.semana === semana.desde) {
-    return { enviado: false, motivo: `El resumen de la semana del ${semana.desde} ya se mandó.` };
-  }
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text: texto }),
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!res.ok) throw new Error(`Slack respondió ${res.status}`);
-  await sql`
+  const anterior = (ultimo?.value as { semana?: string } | undefined)?.semana ?? null;
+  // Se aparta la semana antes de mandar: dos corridas a la vez no lo duplican.
+  const [apartado] = await sql`
     INSERT INTO crm_settings (key, value, descripcion, updated_by, updated_at)
-    VALUES (${CLAVE}, ${JSON.stringify({ semana: semana.desde })}::text::jsonb, 'Última semana (lunes) cuyo resumen de originación se mandó a Slack.', ${p.actor}, now())
+    VALUES (${CLAVE}, ${JSON.stringify({ semana: semana.desde })}::text::jsonb, 'Última semana (lunes) cuyo resumen del CRM se mandó a Slack.', ${p.actor}, now())
     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()
+    WHERE ${p.forzar === true} OR crm_settings.value->>'semana' IS DISTINCT FROM ${semana.desde}
+    RETURNING key
   `;
+  if (!apartado) return { enviado: false, motivo: `El resumen de la semana del ${semana.desde} ya se mandó.` };
+  const soltar = () => sql`UPDATE crm_settings SET value = ${JSON.stringify({ semana: anterior })}::text::jsonb WHERE key = ${CLAVE}`;
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: texto }),
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch (e) {
+    await soltar();
+    throw e;
+  }
+  if (!res.ok) {
+    await soltar();
+    throw new Error(`Slack respondió ${res.status}`);
+  }
   if (p.actor !== "cron") await logAudit({ actorEmail: p.actor, action: "resumen_semanal_slack", entityType: "crm_settings", entityId: CLAVE, metadata: { semana: semana.desde } });
   return { enviado: true, semana: semana.desde };
 }

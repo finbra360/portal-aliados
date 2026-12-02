@@ -117,13 +117,21 @@ export async function enviarReporteDiario(p: { tandas?: TandasReporte; forzar?: 
   const hoy = fechaMexico();
   const ultimo = await getSetting<{ fecha?: string }>("reporte_diario", {});
   if (!p.forzar && ultimo.fecha === hoy) return false;
-  const texto = armarReporte(await datosReporte(p.tandas));
-  await notifySlack(texto);
-  await sql`
+  // Se aparta el día antes de mandarlo: si otra corrida ya lo apartó, esta no lo manda.
+  const [apartado] = await sql`
     INSERT INTO col_settings (key, value, descripcion, updated_by, updated_at)
     VALUES ('reporte_diario', ${JSON.stringify({ fecha: hoy })}::text::jsonb, 'Último día en que se mandó el reporte diario a Slack.', ${p.actor}, now())
     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()
+    WHERE ${p.forzar === true} OR col_settings.value->>'fecha' IS DISTINCT FROM ${hoy}
+    RETURNING key
   `;
+  if (!apartado) return false;
+  const texto = armarReporte(await datosReporte(p.tandas));
+  if (!(await notifySlack(texto))) {
+    // No salió: se suelta el día para que el siguiente intento lo mande.
+    await sql`UPDATE col_settings SET value = ${JSON.stringify({ fecha: ultimo.fecha ?? null })}::text::jsonb WHERE key = 'reporte_diario'`;
+    return false;
+  }
   if (p.actor !== "cron") await logAudit({ actorEmail: p.actor, action: "cobranza_reporte_slack", entityType: "col_settings", entityId: "reporte_diario" });
   return true;
 }

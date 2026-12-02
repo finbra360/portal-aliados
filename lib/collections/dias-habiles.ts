@@ -10,7 +10,16 @@ export const INHABILES = new Set([
   "2026-11-02", "2026-11-16", "2026-12-12", "2026-12-25",
   "2027-01-01", "2027-02-01", "2027-03-15", "2027-03-25", "2027-03-26", "2027-05-01",
   "2027-09-16", "2027-11-02", "2027-11-15", "2027-12-12", "2027-12-25",
+  // 2028 (Pascua: 16 de abril). 1 de enero y 16 de septiembre caen en sábado.
+  "2028-02-07", "2028-03-20", "2028-04-13", "2028-04-14", "2028-05-01",
+  "2028-11-02", "2028-11-20", "2028-12-12", "2028-12-25",
 ]);
+
+/** Último año con días inhábiles cargados. */
+export const ULTIMO_ANIO_INHABILES = Math.max(...[...INHABILES].map((d) => Number(d.slice(0, 4))));
+
+/** Desde octubre del último año cargado hay que agregar los del siguiente (aviso en el reporte de los lunes). */
+export const faltanInhabilesDelSiguiente = (hoy: string) => hoy >= `${ULTIMO_ANIO_INHABILES}-10-01`;
 
 /** Fecha YYYY-MM-DD. */
 export function esDiaHabil(fecha: string): boolean {

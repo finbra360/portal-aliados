@@ -6,6 +6,7 @@
 import { sql } from "@/lib/db";
 import { notifySlack } from "@/lib/collections/notify";
 import { fechaMexico } from "@/lib/collections/rules";
+import { ULTIMO_ANIO_INHABILES, faltanInhabilesDelSiguiente } from "@/lib/collections/dias-habiles";
 import { runMoraReminders, type MoraRunResult } from "@/lib/db/whatsapp-mora";
 import { obtenerMontosPreventivos, runPreventivos } from "@/lib/db/whatsapp-preventivo";
 import { runCorreosMora, runCorreosPreventivos, type CorreosRunResult } from "@/lib/db/correos-cobranza";
@@ -98,7 +99,13 @@ export async function correrTanda(tanda: Tanda): Promise<Record<string, unknown>
       }
       // Los lunes, el resumen semanal de originación al canal de onboarding (una vez por semana).
       let resumenSemanal: EnvioResumen | { error: string } | null = null;
-      if (new Date(`${fechaMexico()}T12:00:00Z`).getUTCDay() === 1) {
+      const esLunes = new Date(`${fechaMexico()}T12:00:00Z`).getUTCDay() === 1;
+      if (esLunes && faltanInhabilesDelSiguiente(fechaMexico())) {
+        await notifySlack(
+          `:calendar: Los días inhábiles bancarios están cargados solo hasta ${ULTIMO_ANIO_INHABILES}. Hay que agregar los de ${ULTIMO_ANIO_INHABILES + 1} en lib/collections/dias-habiles.ts (y en el nodo de n8n de la TIIE).`,
+        );
+      }
+      if (esLunes) {
         try {
           resumenSemanal = await enviarResumenSemanal({ actor: "cron" });
         } catch (e) {

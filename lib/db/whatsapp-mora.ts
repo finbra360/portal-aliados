@@ -338,17 +338,24 @@ export async function enviarLote(p: {
       continue;
     }
 
+    let wamid: string | null = null;
     try {
-      const { wamid } = await enviarPlantilla(config, { telefono: e.telefono, plantilla: e.plantilla.nombre, idioma: e.plantilla.idioma, parametros: e.parametros });
-      await transaccion(async (tx) => {
-        await tx`UPDATE col_wa_messages SET estado = 'enviado', wamid = ${wamid}, estado_actualizado_at = now() WHERE id = ${msg.id}`;
-        await tx`
-          INSERT INTO col_activities (client_id, credit_id, tipo, descripcion, wa_message_id, metadata, actor)
-          VALUES (${e.clientId}, ${e.creditId}, 'whatsapp_enviado', ${e.descripcion}, ${msg.id},
-                  ${JSON.stringify({ plantilla: e.plantilla.nombre })}::text::jsonb, 'sistema')
-        `;
-      });
+      ({ wamid } = await enviarPlantilla(config, { telefono: e.telefono, plantilla: e.plantilla.nombre, idioma: e.plantilla.idioma, parametros: e.parametros }));
       result.enviados++;
+      try {
+        await transaccion(async (tx) => {
+          await tx`UPDATE col_wa_messages SET estado = 'enviado', wamid = ${wamid}, estado_actualizado_at = now() WHERE id = ${msg.id}`;
+          await tx`
+            INSERT INTO col_activities (client_id, credit_id, tipo, descripcion, wa_message_id, metadata, actor)
+            VALUES (${e.clientId}, ${e.creditId}, 'whatsapp_enviado', ${e.descripcion}, ${msg.id},
+                    ${JSON.stringify({ plantilla: e.plantilla.nombre })}::text::jsonb, 'sistema')
+          `;
+        });
+      } catch (errBase) {
+        // Meta ya lo mandó: al menos se guarda el wamid para casar sus estados (entregado, leído).
+        console.error(`Cobranza: el WhatsApp ${msg.id} salió pero no se pudo registrar: ${(errBase as Error).message}`);
+        await sql`UPDATE col_wa_messages SET estado = 'enviado', wamid = ${wamid}, estado_actualizado_at = now() WHERE id = ${msg.id}`.catch(() => {});
+      }
     } catch (err0) {
       const err = err0 instanceof WhatsAppError ? err0 : new WhatsAppError((err0 as Error).message, null, {});
       result.fallidos++;

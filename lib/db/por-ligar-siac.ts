@@ -7,6 +7,7 @@
 
 import { sql } from "@/lib/db";
 import { logAudit } from "@/lib/db/audit";
+import { agregarALista } from "@/lib/db/listas-crm";
 import { ambienteActual } from "@/lib/db/collections";
 import { NegocioError } from "@/lib/db/negocios";
 import { CLAVE_SIN_CREDITO, creditosLibres, nombresDelNegocio } from "@/lib/db/siac-liga";
@@ -94,14 +95,12 @@ export async function marcarSinCredito(p: { id: string; actor: string }): Promis
   if (!n) throw new NegocioError("Ese negocio no existe.");
   if (n.etapa !== "dispersado") throw new NegocioError("Solo los negocios dispersados se ligan con SIAC.");
   if (n.credit_id) throw new NegocioError("Este negocio ya está ligado a un crédito de SIAC.");
-  const ids = await sinCredito();
-  if (ids.has(p.id)) return;
-  ids.add(p.id);
-  await sql`
-    INSERT INTO crm_settings (key, value, descripcion, updated_by, updated_at)
-    VALUES (${CLAVE_SIN_CREDITO}, ${JSON.stringify({ ids: [...ids] })}::text::jsonb,
-            'Negocios dispersados que se revisaron en Negocios → Por ligar con SIAC y no tienen crédito en SIAC.', ${p.actor}, now())
-    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()
-  `;
+  const agregado = await agregarALista({
+    clave: CLAVE_SIN_CREDITO,
+    id: p.id,
+    descripcion: "Negocios dispersados que se revisaron en CRM → Por ligar con SIAC y no tienen crédito en SIAC.",
+    actor: p.actor,
+  });
+  if (!agregado) return;
   await logAudit({ actorEmail: p.actor, action: "negocio_sin_credito_siac", entityType: "negocio", entityId: p.id });
 }
