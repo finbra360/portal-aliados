@@ -17,6 +17,15 @@ export async function getSetting<T>(key: string, porDefecto: T): Promise<T> {
 }
 
 /**
+ * La baja de WhatsApp es por número: si cualquier contacto con ese número (de
+ * este u otro cliente) pidió no recibir mensajes, ninguno recibe. Fecha de la
+ * baja del número del contacto `k`, o NULL.
+ */
+export const bajaDelNumero = () => sql`
+  (SELECT max(b.baja_whatsapp_at) FROM col_contacts b WHERE k.telefono_whatsapp IS NOT NULL AND b.telefono_whatsapp = k.telefono_whatsapp)
+`;
+
+/**
  * Condición SQL: el cliente `c` (alias obligatorio) tiene a quién mandarle el
  * recordatorio. Es la misma regla que chooseRecipients (contacts.ts): algún
  * contacto marcado por el equipo o, si no sirve, el sugerido por SIAC, siempre
@@ -29,7 +38,7 @@ export const tieneDestinatarioValido = () => sql`
     WHERE k.client_id = c.id
       AND (COALESCE((to_jsonb(k)->>'recibe_recordatorios')::boolean, k.id = c.contacto_cobranza_id) OR k.es_principal)
       AND k.relacion = 'titular' AND k.tipo = 'telefono' AND k.telefono_whatsapp IS NOT NULL
-      AND k.estatus = 'activo' AND k.baja_whatsapp_at IS NULL
+      AND k.estatus = 'activo' AND ${bajaDelNumero()} IS NULL
   )
 `;
 

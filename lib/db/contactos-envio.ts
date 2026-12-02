@@ -14,6 +14,9 @@ export async function contactosParaEnvio(ambiente: string): Promise<Map<string, 
     FROM col_contacts k JOIN col_clients c ON c.id = k.client_id
     WHERE c.ambiente = ${ambiente}
   `;
+  // La baja es por número: si un contacto con ese número pidió baja, ninguno recibe.
+  const bajas = new Map<string, string>();
+  for (const k of rows) if (k.telefono_whatsapp && k.baja_whatsapp_at) bajas.set(k.telefono_whatsapp, String(k.baja_whatsapp_at));
   const porCliente = new Map<string, { contactos: ContactoEnvio[]; correos: string[] }>();
   for (const k of rows) {
     const x = porCliente.get(k.client_id) ?? { contactos: [], correos: [] };
@@ -24,7 +27,7 @@ export async function contactosParaEnvio(ambiente: string): Promise<Map<string, 
       tipo: k.tipo,
       telefonoWhatsapp: k.telefono_whatsapp,
       estatus: k.estatus,
-      bajaWhatsappAt: k.baja_whatsapp_at ? String(k.baja_whatsapp_at) : null,
+      bajaWhatsappAt: k.baja_whatsapp_at ? String(k.baja_whatsapp_at) : (k.telefono_whatsapp && bajas.get(k.telefono_whatsapp)) || null,
       esPrincipal: k.es_principal,
       // null: la base todavía no tiene la columna (se usa contacto_cobranza_id).
       recibeRecordatorios: k.recibe ?? undefined,
