@@ -2,9 +2,8 @@ import { listAdminUsers } from "@/lib/db/admin-users";
 import { getAdminSession } from "@/lib/get-admin-session";
 import Card from "@/components/ui/Card";
 import Badge from "@/components/ui/Badge";
-import { ROLES, etiquetaRol } from "@/lib/roles";
-import { createAdminUserAction } from "./actions";
-import { ActivarUsuario, CambiarRol } from "./ControlesUsuario";
+import { etiquetaRol } from "@/lib/roles";
+import { ActivarUsuario, AltaUsuario, CambiarRol } from "./ControlesUsuario";
 
 export default async function BackofficeUsuariosPage() {
   const session = await getAdminSession();
@@ -30,18 +29,7 @@ export default async function BackofficeUsuariosPage() {
       {isSuperAdmin && (
         <Card>
           <p className="mb-3 text-sm font-medium text-finbra-gray">Dar de alta usuario</p>
-          <form action={createAdminUserAction} className="grid gap-3 sm:grid-cols-4">
-            <input name="nombre" required placeholder="Nombre" className="rounded-lg border border-black/10 px-3 py-2 text-sm" />
-            <input name="email" type="email" required placeholder="email@finbra.com" className="rounded-lg border border-black/10 px-3 py-2 text-sm" />
-            <select name="role" aria-label="Rol" className="rounded-lg border border-black/10 px-3 py-2 text-sm">
-              {ROLES.map((r) => (
-                <option key={r.value} value={r.value}>{r.label}</option>
-              ))}
-            </select>
-            <button type="submit" className="rounded-lg bg-finbra-purple px-4 py-2 text-sm font-bold text-white">
-              Dar de alta
-            </button>
-          </form>
+          <AltaUsuario />
         </Card>
       )}
 

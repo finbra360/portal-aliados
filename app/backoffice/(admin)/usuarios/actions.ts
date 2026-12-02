@@ -9,7 +9,7 @@ import { createAdminUser, listAdminUsers, setAdminUserActive, setAdminUserRole }
 
 export type UsuarioResult = { ok: true; mensaje: string } | { ok: false; error: string };
 
-export async function createAdminUserAction(formData: FormData) {
+export async function createAdminUserAction(_prev: UsuarioResult | null, formData: FormData): Promise<UsuarioResult> {
   const session = await getAdminSession();
   const admin = requireRole(session, ["super_admin"]);
 
@@ -17,12 +17,21 @@ export async function createAdminUserAction(formData: FormData) {
   const nombre = String(formData.get("nombre") ?? "").trim();
   const role = String(formData.get("role") ?? "comercial");
 
-  if (!email || !nombre || !esRol(role)) {
-    return;
-  }
+  if (!nombre) return { ok: false, error: "Escribe el nombre." };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: "El correo no es válido." };
+  if (!esRol(role)) return { ok: false, error: "Ese rol no existe." };
 
-  await createAdminUser({ email, nombre, role, actorEmail: admin.email });
+  try {
+    const ya = (await listAdminUsers()).find((u) => u.email === email);
+    if (ya) {
+      return { ok: false, error: ya.activo ? `${email} ya es usuario.` : `${email} ya existe pero está desactivado: usa «Reactivar» en su renglón.` };
+    }
+    await createAdminUser({ email, nombre, role, actorEmail: admin.email });
+  } catch (e) {
+    return { ok: false, error: `No pudimos dar de alta al usuario. Intenta de nuevo. (código ${codigoDeError("usuarios: alta", e)})` };
+  }
   revalidatePath("/backoffice/usuarios");
+  return { ok: true, mensaje: `${nombre} ya puede entrar con ${email}.` };
 }
 
 export async function toggleAdminUserActiveAction(email: string, activo: boolean): Promise<UsuarioResult> {
