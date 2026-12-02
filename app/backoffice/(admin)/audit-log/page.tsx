@@ -1,8 +1,14 @@
 import { listAuditLog } from "@/lib/db/audit";
+import { getAdminSession } from "@/lib/get-admin-session";
+import { puede } from "@/lib/permisos";
 import Card from "@/components/ui/Card";
 import EmptyState from "@/components/ui/EmptyState";
 
 export default async function BackofficeAuditLogPage() {
+  const session = await getAdminSession();
+  if (!puede(session, "sistema.auditoria")) {
+    return <EmptyState title="Sin acceso" description="El Audit Log es solo para Super Admin." />;
+  }
   let entries: Awaited<ReturnType<typeof listAuditLog>> = [];
   let loadError = false;
   try {

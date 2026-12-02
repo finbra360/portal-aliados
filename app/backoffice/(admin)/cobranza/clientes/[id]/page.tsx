@@ -191,11 +191,12 @@ export default async function ClientePerfilPage({ params }: { params: Promise<{ 
                   clientId={perfil.id}
                   contactos={perfil.contactos}
                   recipients={perfil.recipients}
+                  correos={perfil.correosRecordatorio}
                   elegidoPor={{ por: perfil.contactoCobranza.por, at: perfil.contactoCobranza.at }}
                 />
               </>
             ) : (
-              <ContactosLectura contactos={perfil.contactos} destinatarioIds={perfil.recipients.contactIds} />
+              <ContactosLectura contactos={perfil.contactos} destinatarioIds={[...perfil.recipients.contactIds, ...perfil.correosRecordatorio.contactIds]} />
             )}
           </Card>
 

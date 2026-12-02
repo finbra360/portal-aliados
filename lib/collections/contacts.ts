@@ -37,6 +37,10 @@ export interface ContactLike {
    * (col_clients.contacto_cobranza_id).
    */
   recibeRecordatorios?: boolean;
+  /** siac: lo trae la sincronización; manual: lo agregó el equipo. Para escoger el correo de SIAC por omisión. */
+  origen?: "siac" | "manual";
+  /** El teléfono o correo tal como se capturó. */
+  valor?: string;
 }
 
 export function tipoDe(c: Pick<ContactLike, "relacion" | "rol">): TipoContacto {
@@ -53,6 +57,52 @@ export function motivoNoRecibe(c: ContactLike): string | null {
   if (c.estatus === "invalido") return "Está marcado como inválido";
   if (c.estatus === "baja" || c.bajaWhatsappAt) return "Pidió no recibir mensajes";
   return null;
+}
+
+/** Por qué un correo no puede recibir los recordatorios por correo, o null si sí puede. */
+export function motivoNoRecibeCorreo(c: ContactLike): string | null {
+  if (c.relacion !== "titular") return "Es un tercero (aval o referencia): no recibe recordatorios automáticos";
+  if (c.tipo !== "email") return "No es un correo";
+  if (c.estatus === "invalido") return "Está marcado como inválido";
+  if (c.estatus === "baja") return "Pidió no recibir mensajes";
+  return null;
+}
+
+/** El motivo según el canal del contacto: WhatsApp para teléfonos, correo para correos. */
+export const motivoNoRecibeCanal = (c: ContactLike) => (c.tipo === "email" ? motivoNoRecibeCorreo(c) : motivoNoRecibe(c));
+
+export interface Correos {
+  contactIds: string[];
+  /** Las direcciones, sin repetir (en minúsculas). */
+  correos: string[];
+  /** equipo: los marcó una persona. siac: los que trae SIAC, porque no hay marcados. todos: la base aún no tiene la marca. */
+  origen: "equipo" | "siac" | "todos" | null;
+}
+
+/**
+ * A qué correos del deudor se mandan los recordatorios por correo: los que
+ * marcó el equipo y pueden recibirlos; si ninguno, los que trae SIAC (nunca uno
+ * importado o agregado a mano sin marcar). Antes de la columna de la marca,
+ * todos los del deudor, como antes.
+ */
+export function chooseCorreos(contactos: ContactLike[]): Correos {
+  const correos = contactos.filter((c) => c.tipo === "email" && c.valor && !motivoNoRecibeCorreo(c));
+  const unicos = (xs: ContactLike[]) => {
+    const vistos = new Set<string>();
+    const r = xs.filter((c) => {
+      const k = c.valor!.trim().toLowerCase();
+      if (vistos.has(k)) return false;
+      vistos.add(k);
+      return true;
+    });
+    return { contactIds: r.map((c) => c.id), correos: r.map((c) => c.valor!.trim().toLowerCase()) };
+  };
+  if (!contactos.some((c) => c.recibeRecordatorios !== undefined)) return correos.length ? { ...unicos(correos), origen: "todos" } : { contactIds: [], correos: [], origen: null };
+  const marcados = correos.filter((c) => c.recibeRecordatorios);
+  if (marcados.length) return { ...unicos(marcados), origen: "equipo" };
+  const deSiac = correos.filter((c) => c.origen === "siac");
+  if (deSiac.length) return { ...unicos(deSiac), origen: "siac" };
+  return { contactIds: [], correos: [], origen: null };
 }
 
 export interface Recipient {
@@ -84,7 +134,11 @@ function marcados(contactos: ContactLike[], elegidoPorEquipo: string | null): { 
  * número una vez); si ninguno sirve, el sugerido por SIAC; si tampoco, a nadie.
  */
 export function chooseRecipients(contactos: ContactLike[], elegidoPorEquipo: string | null = null): Recipients {
-  const m = marcados(contactos, elegidoPorEquipo);
+  // Los correos marcados son para el recordatorio por correo (chooseCorreos), no para WhatsApp.
+  const m = marcados(
+    contactos.filter((c) => c.tipo === "telefono"),
+    elegidoPorEquipo,
+  );
   const vistos = new Set<string>();
   const validos: string[] = [];
   const noSirven: string[] = [];
@@ -155,6 +209,11 @@ export function porDestinatario<T extends { contactos: ContactLike[]; contactoCo
  * ese, para que marcar uno agregue un número en vez de reemplazar al que ya recibía.
  */
 export function marcarAgregando(contactos: ContactLike[], nuevoId: string): string[] {
+  // Cada canal por su lado: marcar un correo conserva los correos de SIAC que ya recibían.
+  if (contactos.find((c) => c.id === nuevoId)?.tipo === "email") {
+    const antes = chooseCorreos(contactos);
+    return antes.origen === "siac" ? [nuevoId, ...antes.contactIds.filter((id) => id !== nuevoId)] : [nuevoId];
+  }
   const antes = chooseRecipients(contactos);
   const sugerido = antes.origen === "siac" ? antes.contactIds[0] : undefined;
   return sugerido && sugerido !== nuevoId ? [nuevoId, sugerido] : [nuevoId];

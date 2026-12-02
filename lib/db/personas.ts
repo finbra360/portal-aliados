@@ -8,7 +8,7 @@ import { bajaDelNumero } from "@/lib/collections/store";
 import { logAudit } from "@/lib/db/audit";
 import { ambienteActual } from "@/lib/db/collections";
 import { addManualContact, ContactError } from "@/lib/db/collection-clients";
-import { chooseRecipients } from "@/lib/collections/contacts";
+import { chooseCorreos, chooseRecipients } from "@/lib/collections/contacts";
 import { ETIQUETAS_ACTIVIDAD } from "@/lib/collections/gestiones";
 import { unirHistorial, type DatosActividad, type DatosPersona, type OrigenHistorial } from "@/lib/clientes/personas";
 
@@ -94,8 +94,11 @@ export async function getContactos(empresaId: string): Promise<{ personas: Perso
         bajaWhatsappAt: k.baja_numero ? String(k.baja_numero) : null,
         esPrincipal: k.es_principal,
         recibeRecordatorios: "recibe_recordatorios" in k ? Boolean(k.recibe_recordatorios) : undefined,
+        origen: k.origen,
+        valor: k.valor_original,
       }));
     for (const id of chooseRecipients(suyos, c.contacto_cobranza_id).contactIds) destinatarios.add(id);
+    for (const id of chooseCorreos(suyos).contactIds) destinatarios.add(id);
   }
 
   return {

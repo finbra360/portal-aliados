@@ -57,7 +57,7 @@ export default function BackofficeLoginPage() {
       });
       const data = await res.json();
       if (!res.ok || !data.sent) {
-        setError("No pudimos enviar el código. Verifica que tu email esté dado de alta como usuario interno.");
+        setError(res.status === 429 && data.error ? data.error : "No pudimos enviar el código. Verifica que tu email esté dado de alta como usuario interno.");
         return;
       }
       setStep("code");
@@ -80,7 +80,7 @@ export default function BackofficeLoginPage() {
       });
       const data = await res.json();
       if (!res.ok || !data.valid) {
-        setError("Código inválido o expirado.");
+        setError(res.status === 429 && data.error ? data.error : "Código inválido o expirado.");
         return;
       }
       router.push("/backoffice/inicio");
