@@ -400,11 +400,23 @@ export async function importarHubspotAction(texto: string, ids: string[]): Promi
 }
 
 /** Mover un negocio desde el tablero (arrastrando su tarjeta). Mismas reglas que en la ficha. */
-export async function moverNegocioAction(id: string, etapa: string, motivo: string): Promise<NegocioResult> {
+export async function moverNegocioAction(
+  id: string,
+  etapa: string,
+  motivo: string,
+  /** Para posponer (fecha de recontacto) o rechazar (motivo del catálogo) desde el tablero. */
+  cierre?: { recontactarEl?: string; motivoRechazo?: string },
+): Promise<NegocioResult> {
   const admin = requierePermiso(await getAdminSession(), "originacion.operar");
   if (!/^[0-9a-f-]{36}$/i.test(id)) return { ok: false, error: "Ese negocio no es válido. Recarga la página." };
+  const texto = (v: unknown) => (typeof v === "string" ? v.slice(0, 40) : undefined);
   try {
-    await cambiarEtapa({ id, etapa, entrada: { motivo: (motivo ?? "").slice(0, 1000) }, actor: admin.email });
+    await cambiarEtapa({
+      id,
+      etapa,
+      entrada: { motivo: (motivo ?? "").slice(0, 1000), recontactarEl: texto(cierre?.recontactarEl), motivoRechazo: texto(cierre?.motivoRechazo) },
+      actor: admin.email,
+    });
   } catch (e) {
     if (e instanceof NegocioError) return { ok: false, error: e.message };
     const c = codigoDeError("originación: mover desde el tablero", e);

@@ -11,14 +11,15 @@
 // etapa, con las mismas reglas que en la ficha (cambiarEtapa): avanzar pide los
 // datos de la etapa; regresar pide el motivo. La tarjeta se mueve al instante y,
 // si el servidor no lo deja, regresa con el porqué. Posponer, rechazar y
-// dispersar se hacen en la ficha (piden fecha, motivo o crean la colocación):
-// la columna de cerrados no recibe tarjetas. Un pospuesto o rechazado sí se
-// puede arrastrar a una etapa abierta para reabrirlo.
+// dispersar se hace en la ficha (crea la colocación). Al soltar una tarjeta en
+// «Pospuestos» o «Rechazados» de la columna de cerrados se abre una ventana que
+// pide la fecha para volver a contactarlo o el motivo del rechazo. Un pospuesto
+// o rechazado sí se puede arrastrar a una etapa abierta para reabrirlo.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ETAPAS_ABIERTAS, ETAPAS_NEGOCIO, ETIQUETA_ETAPA, PRODUCTOS, diasEnEtapa, estaAbierto, totalesPorEtapa, type EtapaNegocio } from "@/lib/clientes/negocios";
+import { ETAPAS_ABIERTAS, ETAPAS_NEGOCIO, ETIQUETA_ETAPA, MOTIVOS_RECHAZO, PRODUCTOS, diasEnEtapa, estaAbierto, totalesPorEtapa, type EtapaNegocio } from "@/lib/clientes/negocios";
 import { formatMoney } from "@/lib/format";
 import type { Negocio } from "@/lib/db/negocios";
 import { moverNegocioAction } from "./actions";
@@ -42,6 +43,95 @@ function montoCorto(n: number): string {
 }
 
 type Aviso = { tipo: "ok" | "error"; texto: string; id?: string; empresa?: string };
+
+/** El día siguiente a hoy (YYYY-MM-DD), mínimo para volver a contactar. */
+const manana = (hoy: string) => new Date(Date.parse(`${hoy}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+
+/** Ventana para posponer o rechazar un negocio que se soltó en la columna de cerrados. */
+function VentanaCierre({
+  negocio,
+  etapa,
+  hoy,
+  onCancelar,
+  onListo,
+}: {
+  negocio: Negocio;
+  etapa: "pospuesto" | "rechazado";
+  hoy: string;
+  onCancelar: () => void;
+  onListo: (datos: { motivo: string; recontactarEl?: string; motivoRechazo?: string }) => void;
+}) {
+  const [fecha, setFecha] = useState("");
+  const [motivo, setMotivo] = useState("");
+  const [clave, setClave] = useState("");
+  const campo = "w-full rounded-lg border border-black/10 bg-white px-3 py-2 text-sm focus:border-finbra-purple focus:outline-none";
+  const listo = etapa === "pospuesto" ? !!fecha && motivo.trim().length > 0 : !!clave;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" role="dialog" aria-modal="true" aria-labelledby="titulo-cierre" onClick={onCancelar}>
+      <form
+        className="w-full max-w-md space-y-3 rounded-xl bg-white p-5 shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!listo) return;
+          onListo(etapa === "pospuesto" ? { motivo: motivo.trim(), recontactarEl: fecha } : { motivo: motivo.trim(), motivoRechazo: clave });
+        }}
+      >
+        <h2 id="titulo-cierre" className="text-base font-bold">
+          {etapa === "pospuesto" ? "Posponer" : "Rechazar"} «{negocio.empresa}»
+        </h2>
+        {etapa === "pospuesto" ? (
+          <>
+            <label className="block space-y-1 text-sm">
+              <span className="text-finbra-gray">Volver a contactarlo el</span>
+              <input type="date" required autoFocus min={manana(hoy)} value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} />
+            </label>
+            <label className="block space-y-1 text-sm">
+              <span className="text-finbra-gray">Por qué se pospone</span>
+              <textarea required rows={2} maxLength={900} value={motivo} onChange={(e) => setMotivo(e.target.value)} className={campo} />
+            </label>
+            <p className="text-xs text-finbra-gray">Se crea una tarea para volver a contactarlo ese día.</p>
+          </>
+        ) : (
+          <>
+            <label className="block space-y-1 text-sm">
+              <span className="text-finbra-gray">Motivo del rechazo</span>
+              <select required autoFocus value={clave} onChange={(e) => setClave(e.target.value)} className={campo}>
+                <option value="">Elige el motivo</option>
+                <optgroup label="Lo rechazó Finbra">
+                  {Object.entries(MOTIVOS_RECHAZO)
+                    .filter(([k, m]) => m.por === "finbra" && k !== "comite")
+                    .map(([k, m]) => (
+                      <option key={k} value={k}>{m.label}</option>
+                    ))}
+                </optgroup>
+                <optgroup label="Lo dejó el cliente">
+                  {Object.entries(MOTIVOS_RECHAZO)
+                    .filter(([, m]) => m.por === "cliente")
+                    .map(([k, m]) => (
+                      <option key={k} value={k}>{m.label}</option>
+                    ))}
+                </optgroup>
+              </select>
+            </label>
+            <label className="block space-y-1 text-sm">
+              <span className="text-finbra-gray">Detalle (opcional)</span>
+              <textarea rows={2} maxLength={900} value={motivo} onChange={(e) => setMotivo(e.target.value)} className={campo} />
+            </label>
+          </>
+        )}
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" onClick={onCancelar} className="rounded-lg px-4 py-2 text-sm text-finbra-gray hover:bg-black/5">
+            Cancelar
+          </button>
+          <button type="submit" disabled={!listo} className="rounded-lg bg-finbra-purple px-4 py-2 text-sm font-semibold text-white hover:bg-finbra-purple/90 disabled:opacity-50">
+            {etapa === "pospuesto" ? "Posponer" : "Rechazar"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
 
 function Tarjeta({
   n,
@@ -123,6 +213,8 @@ export default function TableroNegocios({
   const [aviso, setAviso] = useState<Aviso | null>(null);
   const [busqueda, setBusqueda] = useState("");
   const [cerrada, setCerrada] = useState<EtapaNegocio>("pospuesto");
+  /** Tarjeta soltada en Pospuestos o Rechazados: falta pedir fecha o motivo. */
+  const [cierre, setCierre] = useState<{ id: string; etapa: "pospuesto" | "rechazado" } | null>(null);
   const [, startTransition] = useTransition();
 
   // Cuando el servidor manda la lista otra vez (después de mover), se toma esa.
@@ -165,15 +257,21 @@ export default function TableroNegocios({
   const irA = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", inline: "start", block: "nearest" });
   const desplazar = (dx: number) => tablero.current?.scrollBy({ left: dx, behavior: "smooth" });
 
-  function soltar(etapa: EtapaNegocio, id: string) {
+  function soltar(etapa: EtapaNegocio, id: string, datosCierre?: { motivo: string; recontactarEl?: string; motivoRechazo?: string }) {
     setEncima(null);
     setArrastrando(null);
     const n = lista.find((x) => x.id === id);
     if (!n || n.etapa === etapa || moviendo) return;
+    // Posponer o rechazar: primero se piden la fecha o el motivo.
+    if ((etapa === "pospuesto" || etapa === "rechazado") && !datosCierre) {
+      if (n.etapa === "dispersado") return;
+      setCierre({ id, etapa });
+      return;
+    }
     // Regresar es ir hacia atrás entre etapas abiertas; reabrir un pospuesto o rechazado no lo es.
     const regresa = estaAbierto(n.etapa) && (ORDEN.get(etapa) ?? 0) < (ORDEN.get(n.etapa) ?? 0);
-    let motivo = "";
-    if (regresa) {
+    let motivo = datosCierre?.motivo ?? "";
+    if (regresa && !datosCierre) {
       const r = window.prompt(`¿Por qué regresa «${n.empresa}» de ${ETIQUETA_ETAPA[n.etapa]} a ${ETIQUETA_ETAPA[etapa]}?`);
       if (r === null) return;
       motivo = r.trim();
@@ -187,7 +285,7 @@ export default function TableroNegocios({
     setMoviendo(id);
     setAviso(null);
     startTransition(async () => {
-      const r = await moverNegocioAction(id, etapa, motivo);
+      const r = await moverNegocioAction(id, etapa, motivo, datosCierre ? { recontactarEl: datosCierre.recontactarEl, motivoRechazo: datosCierre.motivoRechazo } : undefined);
       setMoviendo(null);
       if (!r.ok) {
         setLista((l) => l.map((x) => (x.id === id ? { ...x, etapa: antes, etapaDesde: n.etapaDesde } : x)));
@@ -338,7 +436,8 @@ export default function TableroNegocios({
                   role="tab"
                   aria-selected={cerrada === e}
                   onClick={() => setCerrada(e)}
-                  className={`flex-1 rounded-md px-1.5 py-1 text-[11px] font-medium ${cerrada === e ? "bg-finbra-purple text-white" : "bg-black/[0.04] text-finbra-gray hover:bg-black/10"}`}
+                  {...(e !== "dispersado" && puedeOperar ? propsColumna(e) : {})}
+                  className={`flex-1 rounded-md px-1.5 py-1 text-[11px] font-medium ${cerrada === e ? "bg-finbra-purple text-white" : "bg-black/[0.04] text-finbra-gray hover:bg-black/10"} ${encima === e ? "ring-2 ring-finbra-purple" : ""}`}
                 >
                   {TITULO_CERRADA[e]} <span className="tabular-nums">{totales[e].n}</span>
                 </button>
@@ -346,9 +445,21 @@ export default function TableroNegocios({
             </div>
             <p className="mt-1.5 text-xs tabular-nums text-finbra-gray">
               {totales[cerrada].monto ? montoCorto(totales[cerrada].monto) : "—"}
-              {arrastrando && <span className="ml-1">· se cierran desde la ficha</span>}
             </p>
           </header>
+          {arrastrando && puedeOperar && (
+            <div className="grid shrink-0 grid-cols-2 gap-2 px-2 pb-2">
+              {(["pospuesto", "rechazado"] as const).map((e) => (
+                <div
+                  key={e}
+                  {...propsColumna(e)}
+                  className={`rounded-lg border-2 border-dashed px-2 py-4 text-center text-xs font-semibold ${encima === e ? "border-finbra-purple bg-finbra-purple/10 text-finbra-purple-700" : "border-black/15 text-finbra-gray"}`}
+                >
+                  Soltar para {e === "pospuesto" ? "posponer" : "rechazar"}
+                </div>
+              ))}
+            </div>
+          )}
           <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2 [scrollbar-width:thin]">
             {cerrados.length === 0 ? (
               <p className="mx-1 mt-1 rounded-lg border border-dashed border-black/10 px-2 py-6 text-center text-xs text-finbra-gray/70">{q ? "Sin coincidencias" : "Sin negocios"}</p>
@@ -375,6 +486,20 @@ export default function TableroNegocios({
           </div>
         </section>
       </div>
+
+      {cierre && lista.find((x) => x.id === cierre.id) && (
+        <VentanaCierre
+          negocio={lista.find((x) => x.id === cierre.id)!}
+          etapa={cierre.etapa}
+          hoy={hoy}
+          onCancelar={() => setCierre(null)}
+          onListo={(datos) => {
+            const c = cierre;
+            setCierre(null);
+            soltar(c.etapa, c.id, datos);
+          }}
+        />
+      )}
 
       {aviso && (
         <div
