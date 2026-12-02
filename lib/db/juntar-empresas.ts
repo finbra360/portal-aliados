@@ -4,6 +4,7 @@
 
 import { sql, transaccion, type Tx } from "@/lib/db";
 import { logAudit } from "@/lib/db/audit";
+import { agregarALista } from "@/lib/db/listas-crm";
 import { ambienteActual } from "@/lib/db/collections";
 import { empresasPorRevisar, validarJuntar, type EmpresaJuntar, type Sugerencia } from "@/lib/clientes/juntar";
 
@@ -142,14 +143,12 @@ export async function juntarEmpresa(p: { queda: string; seBorra: string; actor: 
 
 /** Marca un prospecto como otra empresa: ya no sale en «Empresas por revisar». */
 export async function marcarRevisada(p: { id: string; actor: string }) {
-  const ids = await revisadas();
-  if (ids.has(p.id)) return;
-  ids.add(p.id);
-  await sql`
-    INSERT INTO crm_settings (key, value, descripcion, updated_by, updated_at)
-    VALUES ('empresas_revisadas', ${JSON.stringify({ ids: [...ids] })}::text::jsonb,
-            'Prospectos que se revisaron en Clientes → Empresas por revisar y son una empresa distinta.', ${p.actor}, now())
-    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()
-  `;
+  const agregado = await agregarALista({
+    clave: "empresas_revisadas",
+    id: p.id,
+    descripcion: "Clientes potenciales que se revisaron en CRM → Empresas por revisar y son una empresa distinta.",
+    actor: p.actor,
+  });
+  if (!agregado) return;
   await logAudit({ actorEmail: p.actor, action: "empresa_revisada", entityType: "empresa", entityId: p.id });
 }

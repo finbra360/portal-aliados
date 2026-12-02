@@ -174,7 +174,17 @@ export async function runDailySync(opts: {
     const currMap = new Map(creditos.map((c) => [llave(c.numeroCliente, c.noCredito), toState(fechaCorte, c)]));
     result.foto = photoFreshness(prevMap, currMap);
 
-    if (result.foto === "vieja") {
+    // Una fecha anterior a la última foto completa (correrla a mano con ?fecha=):
+    // solo se guardan los saldos de ese día. No cambia nada del estado de hoy
+    // (listado, contactos, eventos, alertas, promesas, pagos).
+    const [{ ultima }] = await sql`
+      SELECT to_char(max(fecha_corte), 'YYYY-MM-DD') AS ultima FROM col_sync_runs
+      WHERE ambiente = ${ambiente} AND tipo = 'diaria' AND status = 'completado'
+    `;
+    if (ultima && fechaCorte < ultima) {
+      result.avisos.push(`Foto del ${fechaCorte}, anterior a la última completa (${ultima}): solo se guardaron los saldos de ese día.`);
+      await transaccion((tx) => writeHistoricPhoto(tx, { runId, fechaCorte, creditos, conocidos }));
+    } else if (result.foto === "vieja") {
       result.status = "foto_vieja";
       await transaccion(async (tx) => {
         result.alertas += await openAlert(tx, null, null, {
@@ -218,6 +228,27 @@ export async function runDailySync(opts: {
 
 // ---------------------------------------------------------------- la foto del día
 
+/** Solo los saldos de una fecha pasada, de los créditos que ya conocemos. */
+async function writeHistoricPhoto(tx: Tx, p: { runId: number; fechaCorte: string; creditos: ListadoCredito[]; conocidos: Map<string, KnownCredit> }) {
+  for (const c of p.creditos) {
+    const conocido = p.conocidos.get(llave(c.numeroCliente, c.noCredito));
+    if (!conocido) continue;
+    const f = c.foto;
+    await tx`
+      INSERT INTO col_credit_snapshots (
+        credit_id, fecha_corte, sync_run_id, antiguedad, atraso_maximo, fecha_ultimo_pago, numero_veces_mora, vencimientos_cubiertos,
+        vencimientos_vencidos, vencimientos_por_vencer, dias_sin_movimiento, proximo_vencimiento, monto_por_vencer,
+        monto_siguiente_vencimiento, intereses_moratorios, iva_vencido, total_vencido, total_adeudo, total_global
+      ) VALUES (
+        ${conocido.id}, ${p.fechaCorte}, ${p.runId}, ${f.antiguedad}, ${f.atrasoMaximo}, ${f.fechaUltimoPago}, ${f.numeroVecesMora},
+        ${f.vencimientosCubiertos}, ${f.vencimientosVencidos}, ${f.vencimientosPorVencer}, ${f.diasSinMovimiento}, ${f.proximoVencimiento},
+        ${f.montoPorVencer}, ${f.montoSiguienteVencimiento}, ${f.interesesMoratorios}, ${f.ivaVencido}, ${f.totalVencido}, ${f.totalAdeudo}, ${f.totalGlobal}
+      )
+      ON CONFLICT (credit_id, fecha_corte) DO NOTHING
+    `;
+  }
+}
+
 async function writeDailyPhoto(
   tx: Tx,
   p: {
@@ -238,6 +269,12 @@ async function writeDailyPhoto(
   const porCliente = new Map<string, ListadoCredito[]>();
   for (const c of creditos) porCliente.set(c.numeroCliente, [...(porCliente.get(c.numeroCliente) ?? []), c]);
   result.clientes = porCliente.size;
+
+  // Si el listado viene sin datos de contacto (por ejemplo, un formato distinto de SIAC),
+  // no se quita ningún contacto por venir vacío.
+  const conContacto = creditos.filter((c) => c.contacto.celular || c.contacto.telefonoCliente || c.contacto.correoCliente).length;
+  const traeContactos = conContacto >= creditos.length / 2;
+  if (!traeContactos) result.avisos.push(`El listado trajo datos de contacto en ${conContacto} de ${creditos.length} créditos: no se quitó ningún contacto.`);
 
   const clientIds = new Map<string, string>();
   for (const [numeroCliente, suyos] of porCliente) {
@@ -267,7 +304,11 @@ async function writeDailyPhoto(
       { campo: "TelefonoReferencia2", relacion: "referencia", tipo: "telefono", valor: primero("telefonoReferencia2"), nombre: primero("nombreReferencia2") },
     ];
     for (const k of contactos) {
-      if (!k.valor) continue;
+      if (!k.valor) {
+        // SIAC ya no trae ese dato: el contacto que venía de ahí se quita (ya no se le escribe).
+        if (traeContactos) await tx`DELETE FROM col_contacts WHERE client_id = ${row.id} AND origen = 'siac' AND campo_siac = ${k.campo}`;
+        continue;
+      }
       const whatsapp = k.tipo === "telefono" ? normalizePhoneMx(k.valor) : null;
       // Si SIAC cambió el dato, la fila vuelve a 'activo': una marca de
       // "inválido" puesta por el equipo era sobre el valor anterior.
@@ -281,6 +322,8 @@ async function writeDailyPhoto(
           nombre_contacto = CASE WHEN to_jsonb(col_contacts)->>'nombre_editado_por' IS NOT NULL THEN col_contacts.nombre_contacto ELSE EXCLUDED.nombre_contacto END,
           es_principal = EXCLUDED.es_principal,
           estatus = CASE WHEN col_contacts.valor_original IS DISTINCT FROM EXCLUDED.valor_original THEN 'activo' ELSE col_contacts.estatus END,
+          -- La baja de WhatsApp era del número anterior.
+          baja_whatsapp_at = CASE WHEN col_contacts.valor_original IS DISTINCT FROM EXCLUDED.valor_original THEN NULL ELSE col_contacts.baja_whatsapp_at END,
           updated_at = now()
         WHERE (col_contacts.valor_original, col_contacts.nombre_contacto, col_contacts.es_principal)
               IS DISTINCT FROM (EXCLUDED.valor_original,

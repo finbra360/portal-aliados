@@ -17,7 +17,7 @@ export function getWhatsAppConfig(): WhatsAppConfig | null {
   return {
     token,
     phoneNumberId,
-    apiVersion: process.env.WHATSAPP_API_VERSION || "v20.0",
+    apiVersion: process.env.WHATSAPP_API_VERSION || "v23.0",
     baseUrl: (process.env.WHATSAPP_API_BASE_URL || "https://graph.facebook.com").replace(/\/$/, ""),
   };
 }

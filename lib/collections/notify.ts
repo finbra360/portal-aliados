@@ -1,13 +1,14 @@
 /**
  * Aviso al canal de cobranza en Slack vía Incoming Webhook. Si no hay webhook
- * configurado, o Slack falla, solo se registra en el log: un aviso que no
- * llega nunca debe tumbar la sincronización.
+ * configurado, o Slack falla, solo se registra en el log (sin el texto, que
+ * puede traer datos de clientes): un aviso que no llega nunca debe tumbar la
+ * sincronización. Regresa si Slack lo recibió.
  */
-export async function notifySlack(texto: string): Promise<void> {
+export async function notifySlack(texto: string): Promise<boolean> {
   const url = process.env.SLACK_COBRANZA_WEBHOOK_URL;
   if (!url) {
-    console.warn("SLACK_COBRANZA_WEBHOOK_URL no está configurado; aviso no enviado:", texto);
-    return;
+    console.warn(`SLACK_COBRANZA_WEBHOOK_URL no está configurado; un aviso de ${texto.length} caracteres no se envió.`);
+    return false;
   }
   try {
     const res = await fetch(url, {
@@ -17,7 +18,9 @@ export async function notifySlack(texto: string): Promise<void> {
       signal: AbortSignal.timeout(10_000),
     });
     if (!res.ok) console.error(`Slack respondió ${res.status} al aviso de cobranza`);
+    return res.ok;
   } catch (e) {
-    console.error("No se pudo mandar el aviso a Slack:", e);
+    console.error("No se pudo mandar el aviso a Slack:", (e as Error).message);
+    return false;
   }
 }
