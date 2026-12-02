@@ -23,7 +23,7 @@
     },
     {
       "path": "/api/cron/cobranza?tanda=reporte",
-      "schedule": "45 15 * * *"
+      "schedule": "0 16 * * *"
     },
     {
       "path": "/api/cron/cobranza?tanda=mora",

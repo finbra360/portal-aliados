@@ -12,9 +12,13 @@ export const dynamic = "force-dynamic";
  *   9:05   ?tanda=mora          WhatsApp de mora
  *   9:15   ?tanda=preventivos   montos a SIAC y WhatsApp preventivos
  *   9:30   ?tanda=correos       correos de mora y preventivos
- *   9:45   ?tanda=reporte       reporte diario a Slack (y los lunes, el resumen semanal)
+ *   10:00  ?tanda=reporte       reporte diario a Slack (y los lunes, el resumen semanal)
  *   11:05, 11:15 y 11:30         repaso de mora, preventivos y correos: manda lo que no
  *                                alcanzó a salir si una tanda se cortó; no duplica
+ *
+ * En el plan Hobby de Vercel cada cron sale en algún minuto de su hora (el de las
+ * 9:05 puede salir a las 9:50), así que las tandas de las 9 llegan en cualquier
+ * orden. Por eso el reporte va en la hora de las 10: siempre después de los envíos.
  *
  * Mismos bloqueos que siempre (ambiente de pruebas, envío apagado, horario, día
  * hábil, sin foto de hoy). Con `Authorization: Bearer $CRON_SECRET`.
