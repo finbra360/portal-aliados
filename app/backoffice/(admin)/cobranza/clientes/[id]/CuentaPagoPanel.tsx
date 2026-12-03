@@ -24,7 +24,7 @@ export default function CuentaPagoPanel({
     return (
       <p className="text-sm text-finbra-gray">
         Todavía no hay cuentas de pago dadas de alta.{" "}
-        <Link href="/backoffice/cobranza/cuentas" className="font-medium text-finbra-purple hover:underline">
+        <Link href="/backoffice/cobranza/ajustes#cuentas" className="font-medium text-finbra-purple hover:underline">
           Da de alta la primera
         </Link>
         .

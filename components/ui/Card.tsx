@@ -5,6 +5,7 @@ export default function Card({
   className = "",
   highlight = false,
   tabIndex,
+  id,
   "aria-label": ariaLabel,
 }: {
   children: ReactNode;
@@ -12,10 +13,13 @@ export default function Card({
   highlight?: boolean;
   /** 0 para tarjetas con scroll propio: así se pueden desplazar con el teclado. */
   tabIndex?: 0;
+  /** Para ligar a la tarjeta con #id. */
+  id?: string;
   "aria-label"?: string;
 }) {
   return (
     <div
+      id={id}
       tabIndex={tabIndex}
       role={tabIndex === 0 && ariaLabel ? "region" : undefined}
       aria-label={ariaLabel}

@@ -71,10 +71,8 @@ const NAV: NavEntry[] = [
       { href: "/backoffice/cobranza/clientes", label: "Clientes" },
       { href: "/backoffice/cobranza/creditos", label: "Créditos" },
       { href: "/backoffice/cobranza/chat", label: "Chat" },
-      { href: "/backoffice/cobranza/cuentas", label: "Cuentas de pago", permiso: "cobranza.operar" },
-      { href: "/backoffice/cobranza/preventivos", label: "Preventivos" },
-      { href: "/backoffice/cobranza/whatsapp", label: "WhatsApp" },
-      { href: "/backoffice/cobranza/correos", label: "Correos" },
+      { href: "/backoffice/cobranza/recordatorios", label: "Recordatorios" },
+      { href: "/backoffice/cobranza/ajustes", label: "Ajustes", permiso: "cobranza.operar" },
     ],
   },
   {
