@@ -24,7 +24,8 @@ async function run(fn: (actor: string) => Promise<string | void>): Promise<Cuent
     const c = codigoDeError("cuentas de pago", e);
     return { ok: false, error: `No pudimos guardar el cambio. Intenta de nuevo. (código ${c})` };
   }
-  revalidatePath("/backoffice/cobranza/cuentas");
+  revalidatePath("/backoffice/cobranza/ajustes");
+  revalidatePath("/backoffice/cobranza/recordatorios");
   revalidatePath("/backoffice/cobranza/clientes", "layout");
   return { ok: true, mensaje: mensaje || undefined };
 }
