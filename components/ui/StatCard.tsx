@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import Link from "next/link";
 import Card from "./Card";
 import { formatPercent } from "@/lib/format";
 
@@ -8,18 +9,24 @@ export default function StatCard({
   sublabel,
   deltaPct,
   icon,
+  href,
+  hrefLabel,
 }: {
   label: string;
   value: string;
   sublabel?: string;
   deltaPct?: number | null;
   icon?: ReactNode;
+  /** Si viene, toda la tarjeta es un enlace (por ejemplo, a la lista que explica la cifra). */
+  href?: string;
+  /** Texto del pie que invita a hacer clic. */
+  hrefLabel?: string;
 }) {
   const hasDelta = typeof deltaPct === "number" && Number.isFinite(deltaPct);
   const deltaPositive = hasDelta && (deltaPct as number) >= 0;
 
-  return (
-    <Card>
+  const card = (
+    <Card className={href ? "h-full transition group-hover:border-finbra-purple/40 group-hover:shadow-[0_4px_16px_rgba(93,91,219,0.22)]" : ""}>
       <div className="flex items-start justify-between gap-2">
         <p className="text-sm text-finbra-gray">{label}</p>
         {icon && <div aria-hidden="true" className="text-finbra-purple/60">{icon}</div>}
@@ -37,6 +44,18 @@ export default function StatCard({
           </span>
         )}
       </div>
+      {href && hrefLabel && (
+        <p className="mt-3 text-xs font-semibold text-finbra-purple group-hover:underline">
+          {hrefLabel} <span aria-hidden="true">→</span>
+        </p>
+      )}
     </Card>
+  );
+
+  if (!href) return card;
+  return (
+    <Link href={href} className="group block rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-finbra-purple">
+      {card}
+    </Link>
   );
 }
