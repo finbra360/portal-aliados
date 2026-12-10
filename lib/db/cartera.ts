@@ -5,6 +5,7 @@
 import { sql } from "@/lib/db";
 import { ambienteActual, getCollectionsOverview, getPhotoStatus } from "@/lib/db/collections";
 import { getEmpresasLista } from "@/lib/db/empresas";
+import { getCapitalCartera } from "@/lib/db/capital";
 import { fechaMexico } from "@/lib/collections/rules";
 import { getAjustesRenovacion } from "@/lib/db/renovaciones";
 import {
@@ -23,8 +24,9 @@ export async function getResumenCartera() {
   const hoy = fechaMexico();
   const ambiente = ambienteActual();
   const status = await getPhotoStatus();
-  const [overview, lista, creditos, [primera], [{ hayOportunidades }], tareas, usuarios, ajustes] = await Promise.all([
+  const [overview, capital, lista, creditos, [primera], [{ hayOportunidades }], tareas, usuarios, ajustes] = await Promise.all([
     status.fechaCorte ? getCollectionsOverview(status.fechaCorte) : Promise.resolve(null),
+    status.fechaCorte ? getCapitalCartera(status.fechaCorte) : Promise.resolve(null),
     getEmpresasLista(status.fechaCorte, { filtro: "todos", q: "", orden: "nombre", yo: "" }),
     sql`
       SELECT cr.en_listado, cr.monto_credito,
@@ -79,6 +81,7 @@ export async function getResumenCartera() {
     hoy,
     status,
     overview,
+    capital,
     clientesActivos: activas.length,
     clientesEnMora: activas.filter((e) => e.enMora).length,
     exClientes: lista.items.filter((e) => e.etapa === "ex_cliente").length,

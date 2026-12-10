@@ -58,6 +58,8 @@ export default async function ResumenCarteraPage() {
     return <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-red-700">No pudimos cargar el resumen de cartera. <span className="text-sm opacity-70">(código {c})</span></div>;
   }
   const r = d.overview?.resumen ?? null;
+  const cap = d.capital;
+  const capCompleto = !!cap && cap.creditos > 0 && cap.consultados === cap.creditos;
   const e = d.embudo;
 
   return (
@@ -65,7 +67,7 @@ export default async function ResumenCarteraPage() {
       <div className="space-y-1">
         <h1 className="text-2xl font-bold">Resumen de cartera</h1>
         <p className="max-w-3xl text-sm text-finbra-gray">
-          Cada cifra dice qué suma y de dónde sale. Lo que SIAC no manda aparece como pendiente: el backoffice no calcula saldos de capital, intereses ni amortización por su cuenta.
+          Cada cifra dice qué suma y de dónde sale. Lo que SIAC no manda aparece como pendiente: el backoffice no calcula saldos de capital, intereses ni amortización por su cuenta; los toma de SIAC.
         </p>
       </div>
       <PhotoBanner status={d.status} />
@@ -88,7 +90,7 @@ export default async function ResumenCarteraPage() {
           <Kpi
             titulo="Saldo total"
             valor={r ? formatMoney(r.adeudo) : "—"}
-            definicion="Suma de TotalAdeudo de SIAC. Pendiente de que SIAC confirme qué incluye frente a TotalGlobal."
+            definicion="Suma de TotalAdeudo de SIAC: capital, intereses, moratorios, comisiones vencidas e IVA. TotalGlobal además suma las comisiones por vencer."
           />
           <Kpi
             titulo="Vencido"
@@ -112,10 +114,21 @@ export default async function ResumenCarteraPage() {
             definicion="Pagos aplicados en el mes según ConsultarPagos de SIAC. Sin desglose de capital, interés e IVA."
           />
           <Kpi
-            titulo="Capital insoluto y recuperado"
-            valor="Pendiente de SIAC"
-            pendiente
-            definicion="Capital vigente más vencido, y monto original menos ese capital. El listado no lo trae; se le pidió a SIAC."
+            titulo="Capital insoluto"
+            valor={cap && cap.consultados > 0 ? formatMoney(cap.capitalTotal) : "Sin consulta a SIAC"}
+            pendiente={!cap || cap.consultados === 0}
+            detalle={
+              cap && cap.consultados > 0
+                ? `vigente ${formatMoney(cap.capitalVigente)} · vencido ${formatMoney(cap.capitalVencido)} · ${cap.consultados} de ${cap.creditos} créditos al ${formatFecha(cap.hasta)}`
+                : undefined
+            }
+            definicion="Saldo de puro capital (vigente más vencido), sin intereses, moratorios, comisiones ni IVA. Sale de la consulta a SIAC del saldo de cada crédito; se actualiza desde el inicio de Cobranza."
+          />
+          <Kpi
+            titulo="Capital recuperado"
+            valor={capCompleto && r ? formatMoney(Math.round((r.montoOriginal - cap.capitalTotal) * 100) / 100) : "Falta consultar créditos"}
+            pendiente={!capCompleto || !r}
+            definicion="Monto original vigente menos el capital insoluto. Solo se calcula cuando todos los créditos tienen consulta de capital."
           />
           <Kpi
             titulo="Ingresos financieros"

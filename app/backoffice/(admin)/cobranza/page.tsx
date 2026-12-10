@@ -11,6 +11,12 @@ import { IconCoins, IconListChecks, IconWallet, IconTrendingUp } from "@/compone
 import PhotoBanner from "./PhotoBanner";
 import { codigoDeError } from "@/lib/collections/errors";
 import BotonReporte from "./BotonReporte";
+import DesgloseCapital from "./DesgloseCapital";
+import { getCapitalCartera } from "@/lib/db/capital";
+import { fechaMexico } from "@/lib/collections/rules";
+
+// "Actualizar capital" corre en esta página y hace una consulta a SIAC por crédito.
+export const maxDuration = 300;
 
 const BUCKET_LABEL: Record<Bucket, string> = {
   al_corriente: "Al corriente",
@@ -62,8 +68,9 @@ export default async function CobranzaInicioPage() {
   }
 
   let data: Awaited<ReturnType<typeof getCollectionsOverview>>;
+  let capital: Awaited<ReturnType<typeof getCapitalCartera>>;
   try {
-    data = await getCollectionsOverview(status.fechaCorte);
+    [data, capital] = await Promise.all([getCollectionsOverview(status.fechaCorte), getCapitalCartera(status.fechaCorte)]);
   } catch (e) {
     const c = codigoDeError("cartera", e);
     return <ErrorBox>No pudimos cargar la cartera en este momento. <span className="text-sm opacity-70">(código {c})</span></ErrorBox>;
@@ -123,17 +130,24 @@ export default async function CobranzaInicioPage() {
         <summary className="cursor-pointer select-none font-medium text-finbra-purple">Qué incluye cada cifra</summary>
         <dl className="mt-3 grid gap-x-6 gap-y-2 sm:grid-cols-[180px_1fr]">
           <dt className="font-semibold text-black">Adeudo total</dt>
-          <dd>Suma de TotalAdeudo de SIAC de los créditos vigentes en la última foto. SIAC todavía no confirma qué incluye frente a TotalGlobal.</dd>
+          <dd>
+            Suma de TotalAdeudo de SIAC de los créditos vigentes en la última foto: capital, intereses, moratorios, comisiones vencidas e IVA. TotalGlobal
+            además suma las comisiones que todavía no vencen. El desglose está abajo, en «Saldo desglosado».
+          </dd>
           <dt className="font-semibold text-black">Monto original</dt>
           <dd>Lo que se prestó a los créditos que siguen vigentes (MontoCredito). No es lo colocado en la historia ni en el mes: los créditos liquidados ya no vienen en el listado de SIAC.</dd>
           <dt className="font-semibold text-black">Vencido</dt>
-          <dd>Suma de TotalVencido de SIAC, con moratorios e IVA. El porcentaje es sobre el adeudo total.</dd>
+          <dd>Suma de TotalVencido de SIAC: capital vencido más intereses vencidos, moratorios, comisiones e IVA. El porcentaje es sobre el adeudo total.</dd>
+          <dt className="font-semibold text-black">Capital</dt>
+          <dd>Saldo de puro capital (vigente y vencido), de la consulta a SIAC del saldo de cada crédito. El listado diario no lo trae.</dd>
           <dt className="font-semibold text-black">Clientes en mora</dt>
           <dd>Clientes cuyo vencido es de {formatMoney(umbral)} o más. Lo que queda por debajo se trata como residuo.</dd>
           <dt className="font-semibold text-black">Cobrado</dt>
           <dd>Pagos aplicados según ConsultarPagos de SIAC. Solo incluye los pagos detectados desde que corre la sincronización diaria.</dd>
         </dl>
       </details>
+
+      <DesgloseCapital capital={capital} adeudoListado={r.adeudo} hoy={fechaMexico()} puedeActualizar={puede(session, "cobranza.operar")} />
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
