@@ -112,6 +112,8 @@ export default async function CobranzaInicioPage() {
           value={`${r.clientesEnMora} de ${r.clientes}`}
           sublabel={`${formatMoney(r.vencidoEnMora)} vencidos · vencido ≥ ${formatMoney(umbral)}`}
           icon={<IconListChecks />}
+          href="/backoffice/cobranza/clientes?filtro=mora&orden=vencido"
+          hrefLabel={r.clientesEnMora > 0 ? "Ver quiénes" : undefined}
         />
         <StatCard
           label="Cobrado en el día"
