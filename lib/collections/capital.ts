@@ -77,12 +77,17 @@ export interface CreditoCapital {
   consulta: { fecha: string; desglose: DesgloseSaldo; despuesDeLaFoto?: boolean } | null;
 }
 
-/** Un pago registrado desde la consulta: su saldo pudo cambiar. */
+/**
+ * Un pago registrado desde la consulta: su saldo pudo cambiar. Solo una foto
+ * posterior a la consulta puede revelar un pago nuevo; si la consulta se hizo
+ * después de la foto, ya incluye todo lo que la foto sabe, aunque SIAC le ponga
+ * al último pago una fecha futura (pasa con pagos adelantados: crédito 1113,
+ * FechaUltimoPago 2026-12-28 en la foto del 10-dic).
+ */
 function pagoDespues(c: CreditoCapital): boolean {
-  if (!c.consulta || !c.fechaUltimoPago) return false;
-  if (c.fechaUltimoPago > c.consulta.fecha) return true;
+  if (!c.consulta || !c.fechaUltimoPago || c.consulta.despuesDeLaFoto) return false;
   // Un pago del mismo día pudo aplicarse antes o después de la consulta.
-  return c.fechaUltimoPago === c.consulta.fecha && !c.consulta.despuesDeLaFoto;
+  return c.fechaUltimoPago >= c.consulta.fecha;
 }
 
 export interface ResumenCapital extends DesgloseSaldo {

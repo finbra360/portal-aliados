@@ -96,6 +96,16 @@ test("un pago del mismo día ya está incluido si la consulta se hizo después d
   const despues = { fecha: "2026-12-10", desglose: desgloseDeConsulta(detalle), despuesDeLaFoto: true };
   assert.equal(necesitaConsulta(cred({ fechaUltimoPago: "2026-12-10", consulta: despues }), "2026-12-10"), false);
   assert.equal(resumirCapital([cred({ fechaUltimoPago: "2026-12-10", consulta: despues })]).desactualizados, 0);
-  // Un pago posterior al día de la consulta sigue contando, aunque fuera después de la foto.
+  // Al día siguiente la consulta ya no es de hoy: se vuelve a pedir de todos modos.
   assert.equal(necesitaConsulta(cred({ fechaUltimoPago: "2026-12-11", consulta: despues }), "2026-12-11"), true);
+});
+
+test("un último pago con fecha futura no deja la consulta desactualizada si es posterior a la foto", () => {
+  // Crédito 1113 en producción: FechaUltimoPago 2026-12-28 en la foto del 10-dic.
+  const despues = { fecha: "2026-12-10", desglose: desgloseDeConsulta(detalle), despuesDeLaFoto: true };
+  assert.equal(necesitaConsulta(cred({ fechaUltimoPago: "2026-12-28", consulta: despues }), "2026-12-10"), false);
+  assert.equal(resumirCapital([cred({ fechaUltimoPago: "2026-12-28", consulta: despues })]).desactualizados, 0);
+  // Si la consulta es de antes de la foto, la foto sí puede traer un pago nuevo.
+  const antes = { ...despues, despuesDeLaFoto: false };
+  assert.equal(necesitaConsulta(cred({ fechaUltimoPago: "2026-12-28", consulta: antes }), "2026-12-10"), true);
 });
