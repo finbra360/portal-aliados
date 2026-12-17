@@ -105,3 +105,36 @@ export function GraficaAnios({ anios, colores, filas }: { anios: number[]; color
     </div>
   );
 }
+
+export interface PuntoCierreGrafica {
+  mes: string;
+  presupuesto: number;
+  real: number | null;
+  estimado: number | null;
+}
+
+/**
+ * Cierre del año: real acumulado (línea llena), estimado al ritmo actual
+ * (mismo color, punteada: es una estimación, no colocación) y presupuesto acumulado.
+ */
+export function GraficaCierre({ puntos }: { puntos: PuntoCierreGrafica[] }) {
+  const texto = `Cierre del año: ${puntos
+    .map((p) => `${p.mes} presupuesto ${pesos(p.presupuesto)}, real ${p.real === null ? "sin dato" : pesos(p.real)}${p.estimado === null ? "" : `, estimado ${pesos(p.estimado)}`}`)
+    .join("; ")}`;
+  return (
+    <div className="h-72 w-full" role="img" aria-label={texto}>
+      <ResponsiveContainer width="100%" height="100%">
+        <LineChart data={puntos} margin={{ top: 8, right: 16, bottom: 0, left: 8 }}>
+          <CartesianGrid vertical={false} stroke="#00000010" />
+          <XAxis dataKey="mes" tick={EJE} tickLine={false} axisLine={{ stroke: "#00000020" }} />
+          <YAxis tick={EJE} tickFormatter={corto} tickLine={false} axisLine={false} width={64} />
+          <Tooltip formatter={formato} />
+          <Legend iconType="plainline" wrapperStyle={{ fontSize: 12 }} formatter={leyenda} />
+          <Line name="Presupuesto acumulado" dataKey="presupuesto" stroke={PRESUPUESTO} strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
+          <Line name="Real acumulado" dataKey="real" stroke={REAL} strokeWidth={2} dot={{ r: 4, fill: REAL, stroke: "#fff", strokeWidth: 2 }} activeDot={{ r: 5 }} connectNulls={false} />
+          <Line name="Estimado al ritmo actual" dataKey="estimado" stroke={REAL} strokeWidth={2} strokeDasharray="4 4" dot={{ r: 3, fill: "#fff", stroke: REAL, strokeWidth: 2 }} activeDot={{ r: 5 }} connectNulls={false} />
+        </LineChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
