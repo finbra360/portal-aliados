@@ -35,12 +35,14 @@ const NAV: NavEntry[] = [
   },
   {
     type: "group",
-    label: "CRM",
+    label: "Comercial",
     icon: <IconTrendingUp />,
     roles: PERMISOS["originacion.ver"].roles,
     items: [
-      { href: "/backoffice/negocios", label: "Negocios", excluir: ["/backoffice/negocios/nuevo", "/backoffice/negocios/potenciales"] },
+      { href: "/backoffice/negocios", label: "Negocios", excluir: ["/backoffice/negocios/nuevo", "/backoffice/negocios/potenciales", "/backoffice/negocios/metricas"] },
       { href: "/backoffice/negocios/potenciales", label: "Clientes potenciales" },
+      { href: "/backoffice/negocios/metricas", label: "Métricas" },
+      { href: "/backoffice/comercial/proyeccion", label: "Proyección comercial" },
       { href: "/backoffice/negocios/nuevo", label: "Nuevo negocio", permiso: "originacion.operar" },
       { href: "/backoffice/clientes/revisar", label: "Empresas por revisar", permiso: "clientes.configurar" },
     ],

@@ -6,7 +6,7 @@
 // Como en rbac.ts: se revisa SIEMPRE en el servidor (página y acción). Ocultar
 // un botón es solo para no ofrecer lo que no se puede hacer.
 //
-// Por ahora cubre clientes, cartera, cobranza y originación; los demás módulos siguen con sus listas
+// Por ahora cubre clientes, cartera, cobranza, originación y la proyección comercial; los demás módulos siguen con sus listas
 // de roles (brokers/roles.ts, credit-health/roles.ts…) hasta que se migren.
 
 import type { AdminRole } from "./db/admin-users.ts";
@@ -24,6 +24,7 @@ export type Permiso =
   | "originacion.analizar"
   | "originacion.decidir"
   | "originacion.importar"
+  | "comercial.configurar"
   | "sistema.auditoria";
 
 export const PERMISOS: Record<Permiso, { descripcion: string; roles: readonly AdminRole[] }> = {
@@ -68,6 +69,10 @@ export const PERMISOS: Record<Permiso, { descripcion: string; roles: readonly Ad
   },
   "originacion.importar": {
     descripcion: "Importar los negocios abiertos de HubSpot desde su export (fase O7). Crea empresas prospecto y negocios para todo el equipo.",
+    roles: ["super_admin"],
+  },
+  "comercial.configurar": {
+    descripcion: "Crear y editar el presupuesto comercial (metas de colocación y contratos por mes y por canal). Quien ve originación puede consultarlo.",
     roles: ["super_admin"],
   },
   "sistema.auditoria": {
