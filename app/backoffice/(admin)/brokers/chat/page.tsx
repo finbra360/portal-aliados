@@ -5,6 +5,7 @@ import { codigoDeError } from "@/lib/collections/errors";
 import { conversacionAliado, conversacionesAliados, estadoConexionAliados } from "@/lib/db/aliados-chat";
 import { formatFechaHora, formatTelefono } from "@/lib/format";
 import Card from "@/components/ui/Card";
+import EmptyState from "@/components/ui/EmptyState";
 import { BROKERS_EDITAN } from "../roles";
 import { MarcarLeido, ResponderAliado } from "./ChatAliadosControls";
 
@@ -12,7 +13,9 @@ const ESTADO: Record<string, string> = { pendiente: "Enviando", enviado: "Enviad
 
 export default async function ChatAliadosPage({ searchParams }: { searchParams: Promise<{ t?: string }> }) {
   const session = await getAdminSession();
-  if (!hasRole(session, BROKERS_EDITAN)) return null;
+  if (!hasRole(session, BROKERS_EDITAN)) {
+    return <EmptyState title="No tienes acceso al chat de aliados" description="Lo usan los roles Comercial y Super Admin." />;
+  }
   const { t } = await searchParams;
   const telefono = t && /^\d{10,15}$/.test(t) ? t : null;
 
