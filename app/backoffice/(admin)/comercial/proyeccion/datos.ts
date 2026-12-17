@@ -1,6 +1,6 @@
 import { fechaMexico } from "@/lib/collections/rules";
 import { anioPorOmision, leerAnio } from "@/lib/comercial/presupuesto";
-import { calcularSeguimiento, clasificarCreditos, type Seguimiento } from "@/lib/comercial/seguimiento";
+import { calcularSeguimiento, clasificarCreditos, type CreditoColocado, type Seguimiento } from "@/lib/comercial/seguimiento";
 import { getPresupuesto, listarPresupuestos, tablasPresupuestoListas, type PresupuestoGuardado } from "@/lib/db/presupuesto-comercial";
 import { creditosColocados } from "@/lib/db/seguimiento-comercial";
 
@@ -10,7 +10,7 @@ import { creditosColocados } from "@/lib/db/seguimiento-comercial";
 export type Datos =
   | { estado: "sin_tablas" }
   | { estado: "sin_presupuesto"; anios: number[] }
-  | { estado: "ok"; anios: number[]; p: PresupuestoGuardado; s: Seguimiento };
+  | { estado: "ok"; anios: number[]; p: PresupuestoGuardado; s: Seguimiento; creditos: CreditoColocado[] };
 
 export async function cargarSeguimiento(anioPedido: unknown): Promise<Datos> {
   if (!(await tablasPresupuestoListas())) return { estado: "sin_tablas" };
@@ -21,5 +21,6 @@ export async function cargarSeguimiento(anioPedido: unknown): Promise<Datos> {
   if (anio === null) return { estado: "sin_presupuesto", anios };
   const [p, creditos] = await Promise.all([getPresupuesto(anio), creditosColocados()]);
   if (!p) return { estado: "sin_presupuesto", anios };
-  return { estado: "ok", anios, p, s: calcularSeguimiento({ presupuesto: p, creditos: clasificarCreditos(creditos), hoy }) };
+  const clasificados = clasificarCreditos(creditos);
+  return { estado: "ok", anios, p, s: calcularSeguimiento({ presupuesto: p, creditos: clasificados, hoy }), creditos: clasificados };
 }
