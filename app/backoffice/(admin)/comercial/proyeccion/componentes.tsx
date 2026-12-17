@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { MESES_CORTOS, type ResumenPresupuesto } from "@/lib/comercial/presupuesto";
+import { FILAS_TABLA, type Columna, type EstadoPeriodo } from "@/lib/comercial/seguimiento";
 import Card from "@/components/ui/Card";
 
 // Piezas compartidas de Comercial → Proyección comercial.
@@ -26,8 +26,16 @@ export const contratos = (n: number | null) => (n === null ? "—" : n.toLocaleS
 const pestana = (activa: boolean) =>
   `rounded-full px-3 py-1 text-sm font-medium ${activa ? "bg-finbra-purple text-white" : "bg-black/5 text-finbra-gray hover:bg-black/10"}`;
 
+export type Vista = "resumen" | "mensual" | "objetivos";
+
+const VISTAS: { vista: Vista; ruta: string; titulo: string }[] = [
+  { vista: "resumen", ruta: "", titulo: "Resumen ejecutivo" },
+  { vista: "mensual", ruta: "/mensual", titulo: "Proyección mensual" },
+  { vista: "objetivos", ruta: "/objetivos", titulo: "Configuración de objetivos" },
+];
+
 /** Encabezado del módulo con sus vistas. Objetivos solo para quien puede editarlos. */
-export function Encabezado({ activa, anio, puedeConfigurar, children }: { activa: "proyeccion" | "objetivos"; anio: number | null; puedeConfigurar: boolean; children?: ReactNode }) {
+export function Encabezado({ activa, anio, puedeConfigurar, children }: { activa: Vista; anio: number | null; puedeConfigurar: boolean; children?: ReactNode }) {
   const q = anio ? `?anio=${anio}` : "";
   return (
     <div className="space-y-3">
@@ -35,20 +43,17 @@ export function Encabezado({ activa, anio, puedeConfigurar, children }: { activa
         <div>
           <h1 className="text-2xl font-bold">Proyección comercial</h1>
           <p className="max-w-3xl text-sm text-finbra-gray">
-            El presupuesto de colocación de cada año: metas por mes, por trimestre y, si se capturan, por canal.
+            Lo colocado (créditos desembolsados según SIAC) contra el presupuesto del año, por mes, trimestre y año.
           </p>
         </div>
         {children}
       </div>
       <nav aria-label="Vistas de la proyección comercial" className="flex flex-wrap gap-2">
-        <Link href={`${BASE}${q}`} className={pestana(activa === "proyeccion")} aria-current={activa === "proyeccion" ? "page" : undefined}>
-          Presupuesto
-        </Link>
-        {puedeConfigurar && (
-          <Link href={`${BASE}/objetivos${q}`} className={pestana(activa === "objetivos")} aria-current={activa === "objetivos" ? "page" : undefined}>
-            Configuración de objetivos
+        {VISTAS.filter((v) => v.vista !== "objetivos" || puedeConfigurar).map((v) => (
+          <Link key={v.vista} href={`${BASE}${v.ruta}${q}`} className={pestana(activa === v.vista)} aria-current={activa === v.vista ? "page" : undefined}>
+            {v.titulo}
           </Link>
-        )}
+        ))}
       </nav>
     </div>
   );
@@ -79,52 +84,74 @@ export function Indicador({ titulo, valor, detalle }: { titulo: string; valor: s
   );
 }
 
-/**
- * El presupuesto con los meses a lo ancho, como en el Excel: después de cada
- * trimestre su subtotal y al final el total del año.
- */
-export function TablaPresupuesto({ r }: { r: ResumenPresupuesto }) {
-  type Col = { clave: string; titulo: string; tipo: "mes" | "q" | "total"; colocacion: number; contratos: number; ticket: number | null; acumulado: number | null };
-  const cols: Col[] = [];
-  for (const t of r.trimestres) {
-    for (const m of r.meses.filter((x) => Math.ceil(x.mes / 3) === t.q)) {
-      cols.push({ clave: `m${m.mes}`, titulo: MESES_CORTOS[m.mes - 1], tipo: "mes", colocacion: m.colocacion, contratos: m.contratos, ticket: m.ticket, acumulado: m.acumulado });
-    }
-    cols.push({ clave: t.etiqueta, titulo: t.etiqueta, tipo: "q", colocacion: t.colocacion, contratos: t.contratos, ticket: t.ticket, acumulado: null });
-  }
-  cols.push({ clave: "total", titulo: "Total", tipo: "total", colocacion: r.anio.colocacion, contratos: r.anio.contratos, ticket: r.anio.ticket, acumulado: null });
+export const porcentaje = (n: number | null) => (n === null ? "—" : `${(n * 100).toLocaleString("es-MX", { maximumFractionDigits: 1 })}\u00a0%`);
 
-  const celda = (c: Col) =>
-    `px-3 py-2 text-right tabular-nums whitespace-nowrap ${c.tipo === "q" ? "bg-finbra-purple/[0.06] font-semibold" : c.tipo === "total" ? "bg-finbra-purple/[0.12] font-bold" : ""}`;
-  const filas: { titulo: string; valor: (c: Col) => string }[] = [
-    { titulo: "Colocación presupuestada", valor: (c) => pesos(c.colocacion) },
-    { titulo: "Contratos presupuestados", valor: (c) => contratos(c.contratos) },
-    { titulo: "Ticket promedio objetivo", valor: (c) => pesos(c.ticket === null ? null : Math.round(c.ticket)) },
-    { titulo: "Colocación acumulada presupuestada", valor: (c) => (c.acumulado === null ? "" : pesos(c.acumulado)) },
-  ];
+/** Cómo va un periodo: el porcentaje y, si ya cerró, si se llegó a la meta (con texto, no solo color). */
+export function Cumplimiento({ valor, estado }: { valor: number | null; estado: EstadoPeriodo }) {
+  if (valor === null) return <span className="text-finbra-gray">—</span>;
+  if (estado === "en_curso") {
+    return (
+      <span className="whitespace-nowrap">
+        {porcentaje(valor)} <span className="text-xs text-finbra-gray">en curso</span>
+      </span>
+    );
+  }
+  const cumplio = valor >= 1;
+  return (
+    <span className={`whitespace-nowrap ${cumplio ? "text-green-700" : "text-red-700"}`}>
+      <span aria-hidden="true">{cumplio ? "✓ " : "↓ "}</span>
+      {porcentaje(valor)}
+      <span className="sr-only">{cumplio ? ", meta cumplida" : ", abajo de la meta"}</span>
+    </span>
+  );
+}
+
+/** Diferencia con signo: positiva en verde, negativa en rojo. */
+export function Diferencia({ valor }: { valor: number | null }) {
+  if (valor === null) return <span className="text-finbra-gray">—</span>;
+  const texto = `${valor > 0 ? "+" : valor < 0 ? "−" : ""}${pesos(Math.abs(valor))}`;
+  return <span className={valor > 0 ? "text-green-700" : valor < 0 ? "text-red-700" : ""}>{texto}</span>;
+}
+
+/**
+ * Real contra presupuesto con los meses a lo ancho, como en el Excel: después
+ * de cada trimestre su subtotal y al final el total del año. Las filas son las
+ * mismas del CSV (FILAS_TABLA).
+ */
+export function TablaSeguimiento({ columnas }: { columnas: Columna[] }) {
+  const celda = (c: Columna) =>
+    `px-3 py-2 text-right tabular-nums whitespace-nowrap ${c.tipo === "trimestre" ? "bg-finbra-purple/[0.06] font-semibold" : c.tipo === "anio" ? "bg-finbra-purple/[0.12] font-bold" : c.estado === "futuro" ? "text-finbra-gray" : ""}`;
+  const valor = (f: (typeof FILAS_TABLA)[number], c: Columna): ReactNode => {
+    const v = f.valor(c);
+    if (f.clave === "cumplimiento") return <Cumplimiento valor={v} estado={c.estado} />;
+    if (f.clave === "diferencia") return <Diferencia valor={v} />;
+    if (v === null) return (f.clave === "pres_acum" || f.clave === "real_acum") && c.tipo !== "mes" ? "" : <span className="text-finbra-gray">—</span>;
+    return f.tipo === "numero" ? contratos(v) : pesos(v);
+  };
 
   return (
-    <div className="overflow-x-auto rounded-xl border border-black/10 bg-white">
+    <div className="overflow-x-auto rounded-xl border border-black/10 bg-white" tabIndex={0} role="region" aria-label="Proyección mensual: real contra presupuesto">
       <table className="min-w-full text-sm">
         <thead>
           <tr className="border-b border-black/10 text-xs uppercase tracking-wide text-finbra-gray">
             <th scope="col" className="sticky left-0 z-10 bg-white px-3 py-2 text-left font-semibold">Concepto</th>
-            {cols.map((c) => (
+            {columnas.map((c) => (
               <th key={c.clave} scope="col" className={`${celda(c)} font-semibold`}>
                 {c.titulo}
+                {c.estado === "en_curso" && c.tipo === "mes" && <span className="block text-[10px] font-normal normal-case">en curso</span>}
               </th>
             ))}
           </tr>
         </thead>
         <tbody>
-          {filas.map((f) => (
-            <tr key={f.titulo} className="border-b border-black/5 last:border-0">
+          {FILAS_TABLA.map((f) => (
+            <tr key={f.clave} className={`border-b border-black/5 last:border-0 ${f.clave === "real" ? "font-semibold" : ""}`}>
               <th scope="row" className="sticky left-0 z-10 whitespace-nowrap bg-white px-3 py-2 text-left font-medium">
                 {f.titulo}
               </th>
-              {cols.map((c) => (
+              {columnas.map((c) => (
                 <td key={c.clave} className={celda(c)}>
-                  {f.valor(c)}
+                  {valor(f, c)}
                 </td>
               ))}
             </tr>
