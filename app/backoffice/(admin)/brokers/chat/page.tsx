@@ -44,7 +44,8 @@ export default async function ChatAliadosPage({ searchParams }: { searchParams: 
           Lo que los aliados le escriben al WhatsApp de Aliados (55 9990 0795), por ejemplo cuando contestan el seguimiento de cada 15 días. Cada mensaje nuevo también avisa a Slack.
           Las respuestas salen desde ese mismo número.
         </p>
-        <p className={`mt-2 text-sm ${conexion.ok ? "text-emerald-700" : "text-amber-800"}`}>{conexion.detalle}</p>
+        <p className={`mt-2 text-sm ${conexion.ok && !conexion.aviso ? "text-emerald-700" : "text-amber-800"}`}>{conexion.detalle}</p>
+        {conexion.aviso && <p className="mt-2 max-w-3xl rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{conexion.aviso}</p>}
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
