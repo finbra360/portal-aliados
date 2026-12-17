@@ -30,7 +30,7 @@ export function Notas({ s }: { s: Extract<Datos, { estado: "ok" }>["s"] }) {
 }
 
 /** Lo que se muestra mientras no hay tablas o presupuesto. */
-export function SinDatos({ d, vista, puedeConfigurar }: { d: Exclude<Datos, { estado: "ok" }>; vista: "resumen" | "mensual" | "trimestral"; puedeConfigurar: boolean }) {
+export function SinDatos({ d, vista, puedeConfigurar }: { d: Exclude<Datos, { estado: "ok" }>; vista: "resumen" | "mensual" | "trimestral" | "cierre"; puedeConfigurar: boolean }) {
   if (d.estado === "sin_tablas") {
     return (
       <div className="space-y-6">
