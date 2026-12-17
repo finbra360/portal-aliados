@@ -26,11 +26,13 @@ export const contratos = (n: number | null) => (n === null ? "—" : n.toLocaleS
 const pestana = (activa: boolean) =>
   `rounded-full px-3 py-1 text-sm font-medium ${activa ? "bg-finbra-purple text-white" : "bg-black/5 text-finbra-gray hover:bg-black/10"}`;
 
-export type Vista = "resumen" | "mensual" | "objetivos";
+export type Vista = "resumen" | "mensual" | "trimestral" | "historico" | "objetivos";
 
 const VISTAS: { vista: Vista; ruta: string; titulo: string }[] = [
   { vista: "resumen", ruta: "", titulo: "Resumen ejecutivo" },
   { vista: "mensual", ruta: "/mensual", titulo: "Proyección mensual" },
+  { vista: "trimestral", ruta: "/trimestral", titulo: "Seguimiento trimestral" },
+  { vista: "historico", ruta: "/historico", titulo: "Comparativo histórico" },
   { vista: "objetivos", ruta: "/objetivos", titulo: "Configuración de objetivos" },
 ];
 

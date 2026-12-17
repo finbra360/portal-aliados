@@ -64,3 +64,44 @@ export function GraficaMensual({ puntos }: { puntos: PuntoMes[] }) {
     </div>
   );
 }
+
+/** Una sola serie por año (colocación o ticket). El año en curso se marca en la etiqueta. */
+export function GraficaAnual({ puntos, nombre, titulo }: { puntos: { etiqueta: string; valor: number | null }[]; nombre: string; titulo: string }) {
+  const texto = `${titulo}: ${puntos.map((p) => `${p.etiqueta} ${p.valor === null ? "sin dato" : pesos(p.valor)}`).join("; ")}`;
+  return (
+    <div className="h-64 w-full" role="img" aria-label={texto}>
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={puntos} margin={{ top: 8, right: 16, bottom: 0, left: 8 }} barCategoryGap="30%">
+          <CartesianGrid vertical={false} stroke="#00000010" />
+          <XAxis dataKey="etiqueta" tick={EJE} tickLine={false} axisLine={{ stroke: "#00000020" }} />
+          <YAxis tick={EJE} tickFormatter={corto} tickLine={false} axisLine={false} width={64} />
+          <Tooltip formatter={formato} cursor={{ fill: "#5d5bdb0d" }} />
+          <Bar name={nombre} dataKey="valor" fill={REAL} radius={[4, 4, 0, 0]} />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/** Colocación de cada mes, una línea por año elegido (cada año con su color fijo). */
+export function GraficaAnios({ anios, colores, filas }: { anios: number[]; colores: Record<number, string>; filas: Record<string, number | string | null>[] }) {
+  const texto = `Colocación mensual por año: ${anios
+    .map((a) => `${a}: ${filas.map((f) => `${f.mes} ${f[String(a)] === null ? "sin dato" : pesos(Number(f[String(a)]))}`).join(", ")}`)
+    .join(". ")}`;
+  return (
+    <div className="h-72 w-full" role="img" aria-label={texto}>
+      <ResponsiveContainer width="100%" height="100%">
+        <LineChart data={filas} margin={{ top: 8, right: 16, bottom: 0, left: 8 }}>
+          <CartesianGrid vertical={false} stroke="#00000010" />
+          <XAxis dataKey="mes" tick={EJE} tickLine={false} axisLine={{ stroke: "#00000020" }} />
+          <YAxis tick={EJE} tickFormatter={corto} tickLine={false} axisLine={false} width={64} />
+          <Tooltip formatter={formato} />
+          <Legend iconType="plainline" wrapperStyle={{ fontSize: 12 }} formatter={leyenda} />
+          {anios.map((a) => (
+            <Line key={a} name={String(a)} dataKey={String(a)} stroke={colores[a]} strokeWidth={2} dot={{ r: 4, fill: colores[a], stroke: "#fff", strokeWidth: 2 }} activeDot={{ r: 5 }} connectNulls={false} />
+          ))}
+        </LineChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}

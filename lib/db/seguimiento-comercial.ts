@@ -64,3 +64,26 @@ export async function creditosColocados(): Promise<CreditoSiac[]> {
     comisionAperturaPct: numero(f.comision_apertura_pct),
   }));
 }
+
+export interface RevisionDatos {
+  /** Créditos que no se cuentan porque SIAC no trae fecha de desembolso o monto. */
+  sinFechaOMonto: number;
+  /** Créditos que están en cobranza y en históricos con distinta fecha o monto (se usa el de cobranza). */
+  diferenciasEntreFuentes: number;
+}
+
+/** Lo que hay que avisar de los datos de SIAC: registros incompletos o que no coinciden entre fuentes. */
+export async function revisarDatosSiac(): Promise<RevisionDatos> {
+  const ambiente = ambienteActual();
+  const [f] = await sql`
+    SELECT
+      (SELECT count(*) FROM col_credits WHERE ambiente = ${ambiente} AND (fecha_ministracion IS NULL OR monto_credito IS NULL))
+      + (SELECT count(*) FROM crm_creditos_historicos WHERE ambiente = ${ambiente} AND credit_id IS NULL AND (fecha_otorgamiento IS NULL OR monto IS NULL))
+        AS sin_fecha_o_monto,
+      (SELECT count(*) FROM crm_creditos_historicos h JOIN col_credits c ON c.id = h.credit_id
+       WHERE h.ambiente = ${ambiente}
+         AND (h.fecha_otorgamiento IS DISTINCT FROM c.fecha_ministracion OR h.monto IS DISTINCT FROM c.monto_credito))
+        AS diferencias
+  `;
+  return { sinFechaOMonto: Number(f.sin_fecha_o_monto), diferenciasEntreFuentes: Number(f.diferencias) };
+}
