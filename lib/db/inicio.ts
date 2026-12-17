@@ -118,7 +118,7 @@ async function pendientesOriginacion(role: AdminRole): Promise<AreaPendientes | 
       tono: "normal",
     });
   }
-  return { area: "CRM", href: "/backoffice/negocios", pendientes: p };
+  return { area: "Comercial", href: "/backoffice/negocios", pendientes: p };
 }
 
 /** Áreas que le tocan al rol, cada una con sus pendientes (puede venir vacía: "todo al día"). */
