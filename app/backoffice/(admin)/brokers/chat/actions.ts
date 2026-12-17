@@ -17,6 +17,8 @@ export async function responderAliadoAction(telefono: string, texto: string): Pr
   try {
     await responderAliado({ telefono, texto, actor: admin.email });
   } catch (e) {
+    // Si Meta lo rechazó, el intento quedó guardado como fallido: que se vea en la conversación.
+    revalidatePath("/backoffice/brokers/chat");
     if (e instanceof ChatAliadosError) return { ok: false, error: e.message };
     const c = codigoDeError("chat aliados", e);
     return { ok: false, error: `No pudimos mandar el mensaje. (código ${c})` };

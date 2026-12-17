@@ -8,6 +8,7 @@ import { logAudit } from "@/lib/db/audit";
 import { notifySlackAliados } from "@/lib/collections/notify";
 import { normalizePhoneMx } from "@/lib/collections/rules";
 import { RANGO_ESTADO, leerWebhook, ventana, type MensajeEntrante } from "@/lib/collections/chat";
+import { esErrorDePermiso, esTokenInvalido, explicarErrorAliados } from "@/lib/whatsapp/errores-aliados";
 import { WhatsAppError, aliadosPhoneNumberId, consultarNumero, descargarMedia, enviarTexto, getWhatsAppAliadosConfig } from "@/lib/whatsapp/client";
 
 export class ChatAliadosError extends Error {}
@@ -148,7 +149,7 @@ export async function responderAliado(p: { telefono: string; texto: string; acto
   } catch (e) {
     const err = e instanceof WhatsAppError ? e : new WhatsAppError((e as Error).message, null, {});
     await sql`UPDATE ali_wa_messages SET estado = 'fallido', error = ${JSON.stringify({ ...err.detalle, mensaje: err.message })}::text::jsonb, estado_actualizado_at = now() WHERE id = ${msg.id}`;
-    throw new ChatAliadosError(`Meta no aceptó el mensaje: ${err.message}`);
+    throw new ChatAliadosError(explicarErrorAliados({ code: err.code, mensaje: err.message, tokenPropio: config.tokenPropio }));
   }
   await marcarLeidoAliado({ telefono: p.telefono, actor: p.actor });
   await logAudit({ actorEmail: p.actor, action: "aliados_whatsapp_respuesta", entityType: "ali_wa_messages", entityId: String(msg.id), metadata: { telefonoTermina: p.telefono.slice(-4) } });
@@ -164,17 +165,35 @@ export async function archivoAliado(id: string): Promise<{ mime: string; datos: 
   return { ...a, nombre: m.media.nombre ?? null };
 }
 
-/** ¿El token puede usar el número de Aliados? Para mostrarlo en la pantalla. */
-export async function estadoConexionAliados(): Promise<{ ok: boolean; detalle: string }> {
+/**
+ * ¿El token puede usar el número de Aliados? Para mostrarlo en la pantalla.
+ * Ver el número no garantiza poder mandar desde él: si la última respuesta
+ * falló por permisos o por token, se avisa (sin bloquear, para poder reintentar
+ * en cuanto se arregle en Meta).
+ */
+export async function estadoConexionAliados(): Promise<{ ok: boolean; detalle: string; aviso: string | null }> {
   const config = getWhatsAppAliadosConfig();
-  if (!config) return { ok: false, detalle: "Falta WHATSAPP_ALIADOS_TOKEN en Vercel: se pueden leer los mensajes, pero no contestar." };
+  if (!config) return { ok: false, aviso: null, detalle: "Falta WHATSAPP_ALIADOS_TOKEN en Vercel: se pueden leer los mensajes, pero no contestar." };
   try {
     const n = await consultarNumero(config);
-    return { ok: true, detalle: `Conectado a ${n.numero ?? "el número de Aliados"}${config.tokenPropio ? "" : " (con el token de cobranza)"}.` };
+    const [ultima] = await sql`
+      SELECT estado, (error->>'code')::int AS code, error->>'mensaje' AS mensaje
+      FROM ali_wa_messages WHERE direccion = 'saliente' AND estado <> 'pendiente'
+      ORDER BY created_at DESC, id DESC LIMIT 1
+    `;
+    const fallaDeAcceso = ultima?.estado === "fallido" && (esErrorDePermiso(ultima.code, ultima.mensaje) || esTokenInvalido(ultima.code));
+    return {
+      ok: true,
+      detalle: `Conectado a ${n.numero ?? "el número de Aliados"}${config.tokenPropio ? "" : " (con el token de cobranza)"}.`,
+      aviso: fallaDeAcceso
+        ? `La última respuesta no salió. ${explicarErrorAliados({ code: ultima.code, mensaje: ultima.mensaje, tokenPropio: config.tokenPropio })}`
+        : null,
+    };
   } catch (e) {
     const m = e instanceof WhatsAppError ? e.message : "no respondió";
     return {
       ok: false,
+      aviso: null,
       detalle: config.tokenPropio
         ? `El token de Aliados no funcionó: ${m}`
         : `El token de cobranza no tiene acceso al número de Aliados (${m}). Agrega WHATSAPP_ALIADOS_TOKEN en Vercel para poder contestar.`,
