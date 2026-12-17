@@ -54,8 +54,14 @@ export default async function BrokerDetailPage({ params }: { params: Promise<{ i
   const tier = getTierProgress(stats.totalHistorico);
   const commissions = summarizeCommissions(stats.operaciones);
   const lineas: LineaColocacion[] = colocaciones.map((c) => {
-    const l = calcCommissionLine({ fecha: c.fecha, monto: c.monto, comisionAperturaPct: c.comisionAperturaPct ?? undefined, pagadoTotalidad: c.pagadoTotalidad });
-    return { ...c, comisionBroker: l.brokerPct === null ? null : l.montoTotal };
+    const l = calcCommissionLine({
+      fecha: c.fecha,
+      monto: c.monto,
+      comisionAperturaPct: c.comisionAperturaPct ?? undefined,
+      comisionBrokerPct: c.comisionBrokerPct ?? undefined,
+      pagadoTotalidad: c.pagadoTotalidad,
+    });
+    return { ...c, comisionBroker: l.brokerPct === null ? null : l.montoTotal, brokerPct: l.brokerPct, brokerPctManual: l.brokerPctManual };
   });
 
   return (

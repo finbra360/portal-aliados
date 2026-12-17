@@ -85,7 +85,7 @@ export default async function BackofficeComisionesPage() {
                 <td className="px-6 py-4 font-semibold">{formatCurrency(r.montoTotal)}</td>
                 <td className="px-6 py-4">
                   {r.estatus === "sin_definir" || r.colocacionId === null ? (
-                    <Badge variant="warning">{r.estatus === "sin_definir" ? "% apertura sin definir" : "Sin ID de operación"}</Badge>
+                    <Badge variant="warning">{r.estatus === "sin_definir" ? "% del broker sin definir" : "Sin ID de operación"}</Badge>
                   ) : (
                     <CommissionStatusSelect
                       current={r.estatus}

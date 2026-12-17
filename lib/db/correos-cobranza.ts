@@ -175,6 +175,27 @@ async function enviarCorreos(p: { disparadoPor: string; origen: "recordatorio_mo
   const result: CorreosRunResult = { bloqueos: [], enviados: 0, fallidos: 0, omitidos: 0, detenido: null };
   const maxEnvios = await getSetting("max_envios_mora_por_dia", 100);
   const registrados: (EnvioCorreo & { id: string })[] = [];
+  // Registrados en una corrida que se cortó antes de dárselos a n8n: se mandan ahora.
+  if (p.origen !== "prueba") {
+    const atorados = await sql`
+      SELECT id, client_id, credit_id, destinatarios, asunto, cuerpo_html FROM col_email_messages
+      WHERE estado = 'pendiente' AND origen = ${p.origen}
+        AND created_at < now() - interval '10 minutes' AND created_at > now() - interval '1 day'
+      ORDER BY id
+    `;
+    for (const a of atorados) {
+      registrados.push({
+        id: String(a.id),
+        clientId: (a.client_id as string) ?? null,
+        creditId: (a.credit_id as string) ?? null,
+        destinatarios: a.destinatarios as string[],
+        asunto: a.asunto as string,
+        html: a.cuerpo_html as string,
+        dedupeKey: "",
+        descripcion: `Recordatorio por correo a ${(a.destinatarios as string[]).join(", ")} (salió en el repaso)`,
+      });
+    }
+  }
   for (const e of p.envios) {
     if (!e) {
       result.omitidos++;

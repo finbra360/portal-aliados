@@ -4,6 +4,7 @@
 
 import type { BrokerStats, LeaderboardEntry, OperacionFondeada } from "../n8n.ts";
 import { leerTabla, normalizarId } from "./importar.ts";
+import { esAperturaDeTabla } from "../commissions.ts";
 
 export interface Colocacion {
   id: number;
@@ -12,6 +13,8 @@ export interface Colocacion {
   fecha: string;
   monto: number;
   comisionAperturaPct: number | null;
+  /** % del broker capturado a mano (apertura fuera de la tabla). */
+  comisionBrokerPct: number | null;
   pagadoTotalidad: boolean;
   referencia: string | null;
 }
@@ -37,6 +40,7 @@ export function calcularStats(colocaciones: Colocacion[]): BrokerStats {
       fecha: c.fecha,
       monto: c.monto,
       comisionAperturaPct: c.comisionAperturaPct ?? undefined,
+      comisionBrokerPct: c.comisionBrokerPct ?? undefined,
       pagadoTotalidad: c.pagadoTotalidad,
     }));
   return {
@@ -114,12 +118,13 @@ export interface ColocacionNueva {
   fecha: string;
   monto: number;
   comisionAperturaPct: number | null;
+  comisionBrokerPct: number | null;
   pagadoTotalidad: boolean;
   referencia: string | null;
 }
 
 export function validarColocacion(
-  p: { brokerId: string; fecha: string; monto: string; comisionAperturaPct?: string; pagadoTotalidad?: string; referencia?: string },
+  p: { brokerId: string; fecha: string; monto: string; comisionAperturaPct?: string; comisionBrokerPct?: string; pagadoTotalidad?: string; referencia?: string },
   hoy: string,
 ): ({ ok: true } & ColocacionNueva) | { ok: false; error: string } {
   const brokerId = normalizarId(p.brokerId);
@@ -131,11 +136,20 @@ export function validarColocacion(
   if (monto === null) return { ok: false, error: "El monto no es válido" };
   const pct = normalizarPct(p.comisionAperturaPct ?? "");
   if (pct === "error") return { ok: false, error: "La comisión de apertura debe ser un % entre 0 y 100" };
+  const brokerPct = normalizarPct(p.comisionBrokerPct ?? "");
+  if (brokerPct === "error") return { ok: false, error: "El % del broker debe ser un % entre 0 y 100" };
+  if (brokerPct !== null && pct === null) return { ok: false, error: "Para capturar el % del broker primero captura la comisión de apertura" };
+  if (brokerPct !== null && esAperturaDeTabla(pct)) {
+    return { ok: false, error: `Con apertura de ${pct}% el % del broker sale de la tabla; deja vacío el % del broker` };
+  }
+  if (brokerPct !== null && pct !== null && brokerPct > pct) {
+    return { ok: false, error: "El % del broker no puede ser mayor que la comisión de apertura" };
+  }
   const pagado = normalizarPagado(p.pagadoTotalidad ?? "");
   if (pagado === "error") return { ok: false, error: "\"Pagado en su totalidad\" debe ser Sí o No" };
   const referencia = (p.referencia ?? "").trim().replace(/\s+/g, " ") || null;
   if (referencia && referencia.length > 120) return { ok: false, error: "La referencia es demasiado larga" };
-  return { ok: true, brokerId, fecha, monto, comisionAperturaPct: pct, pagadoTotalidad: pagado, referencia };
+  return { ok: true, brokerId, fecha, monto, comisionAperturaPct: pct, comisionBrokerPct: brokerPct, pagadoTotalidad: pagado, referencia };
 }
 
 const sinAcentos = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
@@ -154,6 +168,7 @@ export interface FilaColocacion {
   fecha: string;
   monto: number | null;
   comisionAperturaPct: number | null;
+  comisionBrokerPct: number | null;
   pagadoTotalidad: boolean;
   referencia: string | null;
   estado: "nuevo" | "existe" | "error";
@@ -200,6 +215,7 @@ export function revisarColocacion(
         fecha: crudo.fecha.trim(),
         monto: normalizarMonto(crudo.monto),
         comisionAperturaPct: null,
+        comisionBrokerPct: null,
         pagadoTotalidad: false,
         referencia: crudo.referencia.trim() || null,
         estado: "error",

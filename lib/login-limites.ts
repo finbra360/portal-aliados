@@ -30,3 +30,6 @@ export function puedeVerificarCodigo(c: ConteoIntentos): boolean {
 }
 
 export const MENSAJE_DEMASIADOS_INTENTOS = "Demasiados intentos. Espera unos minutos e intenta de nuevo.";
+
+/** Los intentos del backoffice se cuentan aparte de los del portal de brokers (misma tabla). */
+export const llaveAdmin = (email: string) => `backoffice:${email}`;

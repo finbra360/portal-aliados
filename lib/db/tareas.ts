@@ -4,7 +4,6 @@ import { sql, transaccion } from "@/lib/db";
 import { logAudit } from "@/lib/db/audit";
 import { ambienteActual, getPhotoStatus } from "@/lib/db/collections";
 import { getEmpresasLista } from "@/lib/db/empresas";
-import { relacionDeEmpresas } from "@/lib/db/cartera";
 import { fechaMexico } from "@/lib/collections/rules";
 import { TIPOS_TAREA, avisosDeCartera, type DatosTarea, type TipoTarea } from "@/lib/clientes/tareas";
 
@@ -101,30 +100,22 @@ export async function cerrarTarea(p: { empresaId: string; tareaId: string; estad
   });
 }
 
-/** «Mi cartera»: las empresas de las que soy ejecutivo, mis tareas abiertas y los avisos de mis clientes. */
+/** «Mi cartera»: las empresas de las que soy ejecutivo, mis tareas abiertas y los avisos de mis clientes (su salud). */
 export async function getMiCartera(email: string) {
   const hoy = fechaMexico();
   const status = await getPhotoStatus();
   const [lista, tareas] = await Promise.all([
-    getEmpresasLista(status.fechaCorte, { filtro: "mios", q: "", orden: "nombre", yo: email }),
+    getEmpresasLista(status.fechaCorte, { filtro: "mios", q: "", orden: "nombre", yo: email, alcance: "clientes" }),
     sql`
       ${SELECT_TAREA()}
       WHERE t.responsable_email = ${email} AND t.estado = 'abierta' AND e.ambiente = ${ambienteActual()}
       ORDER BY t.vence_el, t.id LIMIT 200
     `,
   ]);
-  const porId = await relacionDeEmpresas(lista.items.map((e) => e.empresaId));
-  const clientes = lista.items.map((e) => {
-    const x = porId.get(e.empresaId);
-    return {
-      empresaId: e.empresaId,
-      nombre: e.nombre,
-      enMora: e.enMora,
-      maxAtraso: e.maxAtraso,
-      creditosVigentes: e.creditosVigentes,
-      tienePrincipal: x?.tienePrincipal ?? false,
-      ultimoContacto: x?.ultimoContacto ?? null,
-    };
-  });
-  return { hoy, clientes: clientes.length, tareas: tareas.map(mapTarea), avisos: avisosDeCartera(clientes, hoy) };
+  const salud = {
+    riesgo: lista.items.filter((e) => e.salud?.nivel === "riesgo").length,
+    atencion: lista.items.filter((e) => e.salud?.nivel === "atencion").length,
+  };
+  const avisos = avisosDeCartera(lista.items.map((e) => ({ empresaId: e.empresaId, nombre: e.nombre, salud: e.salud })));
+  return { hoy, clientes: lista.items.length, salud, tareas: tareas.map(mapTarea), avisos };
 }

@@ -4,9 +4,13 @@ async function callWebhook<T>(path: string, body: unknown): Promise<T> {
     throw new Error("N8N_BASE_URL no está configurado");
   }
 
+  // Clave compartida con los webhooks en n8n (Header Auth "x-finbra-portal").
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (process.env.N8N_PORTAL_SECRET) headers["x-finbra-portal"] = process.env.N8N_PORTAL_SECRET;
+
   const res = await fetch(`${baseUrl}${path}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify(body),
     cache: "no-store",
   });

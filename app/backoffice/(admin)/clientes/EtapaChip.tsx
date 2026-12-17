@@ -5,6 +5,7 @@ const CLASE: Record<EtapaCiclo, string> = {
   por_liquidar: "bg-finbra-purple/10 text-finbra-purple-700",
   cobranza_especial: "bg-red-100 text-red-700",
   ex_cliente: "bg-black/5 text-finbra-gray",
+  dispersado: "bg-amber-100 text-amber-800",
   sin_creditos: "bg-black/5 text-finbra-gray",
 };
 

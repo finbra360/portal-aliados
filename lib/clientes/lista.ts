@@ -7,6 +7,7 @@
 
 import { estaEnMora } from "../collections/rules.ts";
 import { UMBRALES_SEMAFORO_DEFAULT, semaforo, type Semaforo, type UmbralesSemaforo } from "../collections/preventivos.ts";
+import { calcularSalud, compararSalud, senalesDe, type AjustesSalud, type RelacionSalud, type Salud } from "./salud.ts";
 
 /** Días antes del fin del plazo en que un cliente pasa a «Por liquidar». */
 export const VENTANA_POR_LIQUIDAR = 90;
@@ -24,6 +25,13 @@ export interface EmpresaRow {
   ejecutivoNombre: string | null;
   /** Números de cliente de SIAC ligados a la empresa. */
   numerosCliente: string[];
+  /**
+   * Broker que la refirió: el de su negocio más reciente con broker. nombre null =
+   * el negocio viene de un broker (así lo trajo HubSpot) pero no tiene broker asignado.
+   */
+  broker?: { id: string | null; nombre: string | null } | null;
+  /** Negocios del CRM ya dispersados (aunque su crédito todavía no esté ligado a SIAC). */
+  dispersados?: number;
 }
 
 export interface CreditoEmpresaRow {
@@ -51,17 +59,29 @@ export interface CreditoEmpresaRow {
  * - por_liquidar: algún crédito vigente termina en los próximos 90 días;
  * - activo: tiene créditos vigentes;
  * - ex_cliente: tuvo créditos y ya ninguno está en el listado;
- * - sin_creditos: todavía no tiene créditos en SIAC.
+ * - dispersado: sin créditos en SIAC, pero con un negocio dispersado en el CRM que
+ *   todavía no se liga a su crédito (ya es cliente).
+ * - sin_creditos: todavía no tiene créditos ni negocios dispersados: cliente potencial.
  */
-export type EtapaCiclo = "cobranza_especial" | "por_liquidar" | "activo" | "ex_cliente" | "sin_creditos";
+export type EtapaCiclo = "cobranza_especial" | "por_liquidar" | "activo" | "ex_cliente" | "dispersado" | "sin_creditos";
 
 export const ETAPAS_CICLO: Record<EtapaCiclo, string> = {
   activo: "Activo",
   por_liquidar: "Por liquidar",
   cobranza_especial: "Cobranza especial",
   ex_cliente: "Ex cliente",
-  sin_creditos: "Sin créditos",
+  dispersado: "Dispersado, por ligar a SIAC",
+  sin_creditos: "Cliente potencial",
 };
+
+/**
+ * Cliente o cliente potencial. Cliente: tiene o tuvo créditos en SIAC (los ex
+ * clientes también) o un negocio dispersado. Potencial: todavía no; vive en el CRM.
+ */
+export const esCliente = (etapa: EtapaCiclo) => etapa !== "sin_creditos";
+
+/** Qué empresas trae una lista: los clientes (Clientes), los potenciales (CRM) o todas (procesos de fondo). */
+export type AlcanceEmpresas = "clientes" | "potenciales" | "todas";
 
 export interface EmpresaListItem extends EmpresaRow {
   creditosVigentes: number;
@@ -78,10 +98,12 @@ export interface EmpresaListItem extends EmpresaRow {
   /** Fin de plazo más cercano de sus créditos vigentes que todavía no termina. */
   finPlazo: { fecha: string; dias: number } | null;
   etapa: EtapaCiclo;
+  /** Salud del cliente (lib/clientes/salud.ts); null sin créditos vigentes o si no se calculó. */
+  salud: Salud | null;
 }
 
-export type EmpresaFilter = "todos" | "activos" | "por_liquidar" | "mora" | "especial" | "ex_clientes" | "mios" | "sin_ejecutivo" | "sin_rfc";
-export type EmpresaOrder = "nombre" | "adeudo" | "vencido" | "proximo" | "termino";
+export type EmpresaFilter = "todos" | "activos" | "por_liquidar" | "mora" | "riesgo" | "atencion" | "especial" | "ex_clientes" | "mios" | "sin_ejecutivo" | "sin_rfc" | "brokers";
+export type EmpresaOrder = "nombre" | "salud" | "adeudo" | "vencido" | "proximo" | "termino";
 
 export const FILTROS_EMPRESA: { value: EmpresaFilter; label: string }[] = [
   { value: "todos", label: "Todos" },
@@ -89,14 +111,18 @@ export const FILTROS_EMPRESA: { value: EmpresaFilter; label: string }[] = [
   { value: "activos", label: "Con crédito vigente" },
   { value: "por_liquidar", label: "Por liquidar (90 días)" },
   { value: "mora", label: "En mora" },
+  { value: "riesgo", label: "En riesgo" },
+  { value: "atencion", label: "Atención" },
   { value: "especial", label: "Cobranza especial" },
   { value: "ex_clientes", label: "Ex clientes" },
   { value: "sin_ejecutivo", label: "Sin ejecutivo" },
   { value: "sin_rfc", label: "Sin RFC" },
+  { value: "brokers", label: "De brokers" },
 ];
 
 export const ORDENES_EMPRESA: { value: EmpresaOrder; label: string }[] = [
   { value: "nombre", label: "Nombre (A–Z)" },
+  { value: "salud", label: "Peor salud" },
   { value: "adeudo", label: "Mayor adeudo" },
   { value: "vencido", label: "Mayor vencido" },
   { value: "proximo", label: "Próximo pago" },
@@ -110,6 +136,7 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 const porNombre = (a: EmpresaListItem, b: EmpresaListItem) => a.nombre.localeCompare(b.nombre, "es", { sensitivity: "base" });
 const COMPARAR: Record<EmpresaOrder, (a: EmpresaListItem, b: EmpresaListItem) => number> = {
   nombre: porNombre,
+  salud: (a, b) => compararSalud(a.salud, b.salud) || porNombre(a, b),
   adeudo: (a, b) => b.adeudo - a.adeudo || porNombre(a, b),
   vencido: (a, b) => b.vencido - a.vencido || b.adeudo - a.adeudo || porNombre(a, b),
   proximo: (a, b) => (a.proximoPago?.fecha ?? "9999").localeCompare(b.proximoPago?.fecha ?? "9999") || porNombre(a, b),
@@ -167,7 +194,9 @@ export function resumirEmpresa(
         ? "activo"
         : creditos.length
           ? "ex_cliente"
-          : "sin_creditos";
+          : (e.dispersados ?? 0) > 0
+            ? "dispersado"
+            : "sin_creditos";
 
   return {
     ...e,
@@ -182,6 +211,7 @@ export function resumirEmpresa(
     proximoPago,
     finPlazo,
     etapa,
+    salud: null,
   };
 }
 
@@ -190,12 +220,21 @@ export function buildEmpresasLista(
   creditos: CreditoEmpresaRow[],
   umbral: number,
   hoy: string,
-  opts: { filtro: EmpresaFilter; q: string; orden?: EmpresaOrder; yo: string },
+  opts: { filtro: EmpresaFilter; q: string; orden?: EmpresaOrder; yo: string; alcance?: AlcanceEmpresas },
   umbralesSemaforo: UmbralesSemaforo = UMBRALES_SEMAFORO_DEFAULT,
+  /** Con esto se calcula la salud de cada empresa; sin esto queda en null. */
+  salud?: { relacion: Map<string, RelacionSalud>; ajustes: AjustesSalud },
 ): { items: EmpresaListItem[]; conteos: Record<EmpresaFilter, number>; total: number; totales: { adeudo: number; vencido: number } } {
   const porEmpresa = new Map<string, CreditoEmpresaRow[]>();
   for (const c of creditos) porEmpresa.set(c.empresaId, [...(porEmpresa.get(c.empresaId) ?? []), c]);
-  const todos = empresas.map((e) => resumirEmpresa(e, porEmpresa.get(e.empresaId) ?? [], umbral, hoy, umbralesSemaforo));
+  const alcance = opts.alcance ?? "todas";
+  const todos = empresas
+    .map((e) => {
+      const item = resumirEmpresa(e, porEmpresa.get(e.empresaId) ?? [], umbral, hoy, umbralesSemaforo);
+      if (salud) item.salud = calcularSalud(senalesDe(item, salud.relacion.get(e.empresaId)), salud.ajustes, hoy);
+      return item;
+    })
+    .filter((e) => alcance === "todas" || esCliente(e.etapa) === (alcance === "clientes"));
 
   const q = sinAcentos(opts.q.trim());
   const buscados = q
@@ -217,10 +256,13 @@ export function buildEmpresasLista(
     activos: (e) => e.creditosVigentes > 0,
     por_liquidar: (e) => e.etapa === "por_liquidar",
     mora: (e) => e.enMora,
+    riesgo: (e) => e.salud?.nivel === "riesgo",
+    atencion: (e) => e.salud?.nivel === "atencion",
     especial: (e) => e.etapa === "cobranza_especial",
     ex_clientes: (e) => e.etapa === "ex_cliente",
     sin_ejecutivo: (e) => !e.ejecutivoEmail,
     sin_rfc: (e) => !e.rfc,
+    brokers: (e) => !!e.broker,
   };
   const conteos = Object.fromEntries(FILTROS_EMPRESA.map((f) => [f.value, buscados.filter(pasa[f.value]).length])) as Record<EmpresaFilter, number>;
   const items = buscados.filter(pasa[opts.filtro]).sort(COMPARAR[opts.orden ?? "nombre"]);

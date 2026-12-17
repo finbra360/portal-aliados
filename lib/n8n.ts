@@ -49,6 +49,8 @@ export interface OperacionFondeada {
   monto: number;
   /** % de comisión de apertura pactado con el cliente. undefined si no se ha capturado. */
   comisionAperturaPct?: number;
+  /** % del broker capturado a mano, solo cuando la apertura no está en la tabla de comisiones. */
+  comisionBrokerPct?: number;
   /** true solo cuando el cliente ya terminó de pagar el crédito. */
   pagadoTotalidad: boolean;
 }

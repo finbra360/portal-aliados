@@ -25,6 +25,7 @@ import { enviarLote, plantillasDe, ultimosEnvios, type EnvioReciente, type MoraR
 import { consultarSaldoAlDia } from "@/lib/db/collection-gestiones";
 import { contactosParaEnvio } from "@/lib/db/contactos-envio";
 import { diasCubiertos, esDiaHabil } from "@/lib/collections/dias-habiles";
+import { porDestinatario } from "@/lib/collections/contacts";
 
 const VENTANA_DEFAULT = { desde: "09:00", hasta: "19:00" };
 
@@ -91,6 +92,8 @@ export async function candidatosPreventivos(fechaCorte: string, hoy: string, umb
              to_char(c.pausa_hasta, 'YYYY-MM-DD') AS pausa_hasta,
              to_char(CASE WHEN p.proximo_vencimiento = ${hoy}::date AND s.antiguedad = 0 THEN ${hoy}::date ELSE s.proximo_vencimiento END, 'YYYY-MM-DD') AS proximo_vencimiento,
              s.monto_siguiente_vencimiento,
+             -- Vence hoy: la foto ya trae el vencimiento del mes siguiente y la cuota de hoy como vencida con 0 días.
+             (p.proximo_vencimiento = ${hoy}::date AND s.antiguedad = 0) AS vence_hoy, s.total_vencido AS cuota_de_hoy,
              to_char(s.fecha_ultimo_pago, 'YYYY-MM-DD') AS fecha_ultimo_pago,
              k.vencido, k.veces, k.atraso,
              (SELECT row_to_json(a) FROM (SELECT banco, beneficiario, clabe FROM col_payment_accounts WHERE id = c.cuenta_pago_id AND activa) a) AS cuenta
@@ -133,13 +136,39 @@ export async function candidatosPreventivos(fechaCorte: string, hoy: string, umb
       correos: contactos.get(c.client_id)?.correos ?? [],
       yaSeIntento: etapa ? enviados.has(dedupeKey(c.id, etapa, c.proximo_vencimiento)) : false,
       // MontoSiguienteVencimiento de la foto (Listado Personalizado); si no vino, lo que se le preguntó a SIAC aparte.
-      monto: c.monto_siguiente_vencimiento !== null ? Number(c.monto_siguiente_vencimiento) : (montos.get(c.id) ?? null),
+      // El día del pago, la cuota de hoy es lo vencido con 0 días (MontoSiguienteVencimiento ya es la del mes siguiente).
+      monto:
+        c.vence_hoy && c.cuota_de_hoy !== null && Number(c.cuota_de_hoy) > 0
+          ? Number(c.cuota_de_hoy)
+          : c.monto_siguiente_vencimiento !== null
+            ? Number(c.monto_siguiente_vencimiento)
+            : (montos.get(c.id) ?? null),
       cuenta: c.cuenta,
     };
   });
 }
 
 export const dedupeKey = (creditId: string, etapa: string, vencimiento: string) => `preventiva:${creditId}:${etapa}:${vencimiento}`;
+/** Desde que hay varios destinatarios, la llave lleva también el contacto: cada número recibe su recordatorio una vez. */
+export const dedupeKeyContacto = (creditId: string, etapa: string, vencimiento: string, contactId: string) =>
+  `${dedupeKey(creditId, etapa, vencimiento)}:${contactId}`;
+
+/**
+ * Recordatorios preventivos ya registrados (40 días), para no repetirlos: la
+ * llave con contacto y, de los de antes del cambio (llave sin contacto),
+ * «llave|contacto» con el contacto al que se le mandó.
+ */
+async function preventivosRegistrados(): Promise<Set<string>> {
+  const rows = await sql`
+    SELECT dedupe_key, contact_id FROM col_wa_messages WHERE origen = 'recordatorio_preventivo' AND created_at > now() - interval '40 days'
+  `;
+  const s = new Set<string>();
+  for (const r of rows) {
+    s.add(r.dedupe_key as string);
+    if (r.contact_id) s.add(`${r.dedupe_key}|${r.contact_id}`);
+  }
+  return s;
+}
 
 export interface PreventivosPreview {
   ambiente: string;
@@ -150,8 +179,8 @@ export interface PreventivosPreview {
   bloqueosManual: string[];
   umbrales: UmbralesSemaforo;
   plantillas: PlantillaMora[];
-  /** Los que vencen hoy, mañana o en 5 días (a los que hoy les toca recordatorio). */
-  filas: { creditId: string; clientId: string; nombre: string; noCredito: string; proximoVencimiento: string; decision: PreventivoDecision }[];
+  /** Los que vencen hoy, mañana o en 5 días (a los que hoy les toca recordatorio), un renglón por número que lo recibe. */
+  filas: { creditId: string; clientId: string; contactId: string | null; nombre: string; noCredito: string; proximoVencimiento: string; decision: PreventivoDecision }[];
   /** Los que vencen en 2 a 4 días: hoy no les toca, se muestran para planear. */
   proximos: { creditId: string; clientId: string; nombre: string; noCredito: string; proximoVencimiento: string; semaforo: Semaforo }[];
   ultimos: EnvioReciente[];
@@ -185,11 +214,21 @@ export async function previewPreventivos(): Promise<PreventivosPreview> {
   const proximos: PreventivosPreview["proximos"] = [];
   if (status.fechaCorte) {
     const cubiertos = diasCubiertos(hoy);
-    for (const c of await candidatosPreventivos(status.fechaCorte, hoy, umbralMora)) {
-      const decision = decidirPreventivo(c, { hoy, plantillasActivas: activas, umbrales, cubiertos });
+    const [candidatos, registrados] = await Promise.all([candidatosPreventivos(status.fechaCorte, hoy, umbralMora), preventivosRegistrados()]);
+    for (const c of candidatos) {
       const base = { creditId: c.creditId, clientId: c.clientId, nombre: c.nombre, noCredito: c.noCredito, proximoVencimiento: c.proximoVencimiento! };
-      if (decision) filas.push({ ...base, decision });
-      else proximos.push({ ...base, semaforo: semaforo(c.historial, umbrales) });
+      const etapa = etapaPara(hoy, c.proximoVencimiento, cubiertos.length ? cubiertos : [hoy]);
+      if (!etapa) {
+        proximos.push({ ...base, semaforo: semaforo(c.historial, umbrales) });
+        continue;
+      }
+      // Un renglón por número que recibe el recordatorio; cada uno se manda una vez.
+      for (const { contactId, candidato } of porDestinatario(c)) {
+        const viejo = dedupeKey(c.creditId, etapa, c.proximoVencimiento!);
+        const yaSeIntento = contactId ? registrados.has(dedupeKeyContacto(c.creditId, etapa, c.proximoVencimiento!, contactId)) || registrados.has(`${viejo}|${contactId}`) : c.yaSeIntento;
+        const decision = decidirPreventivo({ ...candidato, yaSeIntento }, { hoy, plantillasActivas: activas, umbrales, cubiertos });
+        if (decision) filas.push({ ...base, contactId, decision });
+      }
     }
   }
   return {
@@ -220,7 +259,8 @@ export const MAX_CONSULTAS_MONTO = 15;
 export async function obtenerMontosPreventivos(p: { actor: string; soloSiSeEnvia: boolean }): Promise<{ consultados: number; fallidos: number; pendientes: number; omitido: string | null }> {
   const preview = await previewPreventivos();
   if (p.soloSiSeEnvia && preview.bloqueos.length > 0) return { consultados: 0, fallidos: 0, pendientes: 0, omitido: preview.bloqueos.join("; ") };
-  const faltan = preview.filas.filter((f) => !f.decision.enviar && f.decision.motivo === MOTIVO_FALTA_MONTO);
+  // Una consulta por crédito aunque lo reciban varios números.
+  const faltan = [...new Map(preview.filas.filter((f) => !f.decision.enviar && f.decision.motivo === MOTIVO_FALTA_MONTO).map((f) => [f.creditId, f])).values()];
   let consultados = 0;
   let fallidos = 0;
   for (const f of faltan.slice(0, MAX_CONSULTAS_MONTO)) {
@@ -254,7 +294,7 @@ export async function runPreventivos(p: { disparadoPor: string; manual?: boolean
             telefono: f.decision.telefono,
             plantilla: porNombre.get(f.decision.plantilla)!,
             parametros: f.decision.parametros,
-            dedupeKey: dedupeKey(f.creditId, f.decision.etapa, f.proximoVencimiento),
+            dedupeKey: dedupeKeyContacto(f.creditId, f.decision.etapa, f.proximoVencimiento, f.decision.contactId),
             descripcion: `Recordatorio preventivo por WhatsApp, ${ETAPAS[f.decision.etapa].etiqueta} (crédito ${f.noCredito}, vence ${f.proximoVencimiento})`,
           }
         : null,

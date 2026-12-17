@@ -25,7 +25,8 @@ async function run(fn: (actor: string) => Promise<string | void>): Promise<Corre
     const c = codigoDeError("correos", e);
     return { ok: false, error: `No pudimos completar la acción. (código ${c})` };
   }
-  revalidatePath("/backoffice/cobranza/correos");
+  revalidatePath("/backoffice/cobranza/recordatorios");
+  revalidatePath("/backoffice/cobranza/ajustes");
   return { ok: true, mensaje: mensaje || undefined };
 }
 

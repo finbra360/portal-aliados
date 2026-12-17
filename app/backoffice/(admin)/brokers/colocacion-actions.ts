@@ -38,6 +38,7 @@ const captura = (brokerId: string, fd: FormData) => ({
   fecha: texto(fd.get("fecha")),
   monto: texto(fd.get("monto")),
   comisionAperturaPct: texto(fd.get("comisionAperturaPct")),
+  comisionBrokerPct: texto(fd.get("comisionBrokerPct")),
   pagadoTotalidad: fd.get("pagadoTotalidad") ? "si" : "no",
   referencia: texto(fd.get("referencia")),
 });

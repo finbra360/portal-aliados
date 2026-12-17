@@ -2,6 +2,8 @@
 // que atender hoy, por área y según el rol. Solo conteos, cada uno con su link.
 
 import { sql } from "@/lib/db";
+import { countOperationsByStage } from "@/lib/db/operations";
+import { dispersadosSinLigar } from "@/lib/db/siac-liga";
 import { ambienteActual, getPhotoStatus } from "@/lib/db/collections";
 import { fechaMexico } from "@/lib/collections/rules";
 import { rolPuede } from "@/lib/permisos";
@@ -62,18 +64,15 @@ async function pendientesCobranza(): Promise<AreaPendientes> {
 }
 
 async function pendientesComercial(): Promise<AreaPendientes[]> {
-  const [[ops], [leads]] = await Promise.all([
-    sql`
-      SELECT count(*) FILTER (WHERE etapa = 'recibida')::int AS recibidas,
-             count(*) FILTER (WHERE etapa = 'documentacion_pendiente')::int AS documentacion,
-             count(*) FILTER (WHERE etapa = 'en_analisis')::int AS analisis
-      FROM operations
-    `,
+  // Solicitudes de brokers: de los negocios (fase O4) o, antes de migrar, de operations.
+  const [porEtapa, [leads]] = await Promise.all([
+    countOperationsByStage(),
     sql`
       SELECT (SELECT count(*)::int FROM lead_companies WHERE categoria = 'hot' AND estatus_comercial = 'nuevo') AS hot_nuevos,
              (SELECT count(*)::int FROM lead_hitl_review WHERE status = 'pendiente') AS revisiones
     `,
   ]);
+  const ops = { recibidas: porEtapa.recibida, documentacion: porEtapa.documentacion_pendiente, analisis: porEtapa.en_analisis };
   const brokers: Pendiente[] = [];
   if (ops.recibidas) brokers.push({ cantidad: ops.recibidas, texto: ops.recibidas === 1 ? "operación nueva por revisar" : "operaciones nuevas por revisar", href: "/backoffice/operaciones", tono: "atencion" });
   if (ops.documentacion) brokers.push({ cantidad: ops.documentacion, texto: ops.documentacion === 1 ? "operación esperando documentación" : "operaciones esperando documentación", href: "/backoffice/operaciones", tono: "normal" });
@@ -89,11 +88,45 @@ async function pendientesComercial(): Promise<AreaPendientes[]> {
   ];
 }
 
+/**
+ * Negocios que esperan el análisis o la decisión del comité (fase O5) y los
+ * dispersados sin ligar a su crédito de SIAC (fase O6), según lo que el rol puede hacer.
+ */
+async function pendientesOriginacion(role: AdminRole): Promise<AreaPendientes | null> {
+  const analiza = rolPuede(role, "originacion.analizar");
+  const decide = rolPuede(role, "originacion.decidir");
+  const opera = rolPuede(role, "originacion.operar");
+  if (!analiza && !decide && !opera) return null;
+  const [[{ hay }], sinLigar] = await Promise.all([
+    sql`SELECT to_regclass('public.crm_negocio_decisiones') IS NOT NULL AS hay`,
+    opera ? dispersadosSinLigar() : Promise.resolve(null),
+  ]);
+  if (!hay) return null;
+  const [c] = await sql`
+    SELECT count(*) FILTER (WHERE etapa = 'analisis' AND to_jsonb(n)->>'buro_resultado' IS NULL)::int AS analisis,
+           count(*) FILTER (WHERE etapa = 'comite')::int AS comite
+    FROM crm_negocios_credito n WHERE ambiente = ${ambienteActual()}
+  `;
+  const p: Pendiente[] = [];
+  if (analiza && c.analisis) p.push({ cantidad: c.analisis, texto: c.analisis === 1 ? "negocio esperando análisis" : "negocios esperando análisis", href: "/backoffice/negocios", tono: "atencion" });
+  if (decide && c.comite) p.push({ cantidad: c.comite, texto: c.comite === 1 ? "negocio esperando decisión del comité" : "negocios esperando decisión del comité", href: "/backoffice/negocios", tono: "atencion" });
+  if (sinLigar) {
+    p.push({
+      cantidad: sinLigar,
+      texto: sinLigar === 1 ? "negocio dispersado sin ligar a su crédito de SIAC" : "negocios dispersados sin ligar a su crédito de SIAC",
+      href: "/backoffice/negocios/por-ligar-siac",
+      tono: "normal",
+    });
+  }
+  return { area: "Comercial", href: "/backoffice/negocios", pendientes: p };
+}
+
 /** Áreas que le tocan al rol, cada una con sus pendientes (puede venir vacía: "todo al día"). */
 export async function pendientesDeHoy(role: AdminRole): Promise<AreaPendientes[]> {
-  const [comercial, cobranza] = await Promise.all([
+  const [comercial, originacion, cobranza] = await Promise.all([
     COMERCIAL_ROLES.includes(role) ? pendientesComercial() : Promise.resolve([]),
+    pendientesOriginacion(role),
     rolPuede(role, "cobranza.operar") ? pendientesCobranza() : Promise.resolve(null),
   ]);
-  return [...comercial, ...(cobranza ? [cobranza] : [])];
+  return [...comercial, ...(originacion ? [originacion] : []), ...(cobranza ? [cobranza] : [])];
 }

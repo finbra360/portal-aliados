@@ -3,6 +3,7 @@
 import { useActionState, useState, useTransition } from "react";
 import type { Colocacion } from "@/lib/brokers/colocacion";
 import { formatCurrency } from "@/lib/format";
+import { COMMISSION_TIERS, esAperturaDeTabla } from "@/lib/commissions";
 import {
   crearColocacionAction,
   editarColocacionAction,
@@ -16,9 +17,19 @@ const boton = "rounded-lg bg-finbra-purple px-4 py-2 text-sm font-semibold text-
 const chico = "rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50";
 
 export interface LineaColocacion extends Colocacion {
-  /** Comisión del broker por esta operación (base + bono). null si el % de apertura no está en la tabla. */
+  /** Comisión del broker por esta operación (base + bono). null si no hay % del broker (ni de tabla ni a mano). */
   comisionBroker: number | null;
+  /** % del broker que se aplicó (de la tabla o el capturado a mano). */
+  brokerPct: number | null;
+  brokerPctManual: boolean;
 }
+
+const APERTURAS_TABLA = COMMISSION_TIERS.map((t) => `${t.aperturaPct}%`).join(", ");
+/** "5", "5 %", "4.5%" → número; lo demás → null. Solo para la ayuda del formulario. */
+const leerPct = (t: string) => {
+  const n = Number(t.trim().replace(/%$/, "").trim());
+  return t.trim() !== "" && Number.isFinite(n) ? n : null;
+};
 
 function Aviso({ state }: { state: ColocacionActionResult | null }) {
   if (!state) return null;
@@ -30,8 +41,12 @@ function Aviso({ state }: { state: ColocacionActionResult | null }) {
 }
 
 function Campos({ c, hoy }: { c?: Colocacion; hoy: string }) {
+  const [apertura, setApertura] = useState(c?.comisionAperturaPct === null || c?.comisionAperturaPct === undefined ? "" : String(c.comisionAperturaPct));
+  const pctApertura = leerPct(apertura);
+  const deTabla = esAperturaDeTabla(pctApertura);
+  const tier = COMMISSION_TIERS.find((t) => t.aperturaPct === pctApertura);
   return (
-    <div className="grid gap-3 sm:grid-cols-5">
+    <div className="grid gap-3 sm:grid-cols-6">
       <label className="space-y-1 text-sm">
         <span className="text-finbra-gray">Fecha</span>
         <input name="fecha" type="date" required max={hoy} defaultValue={c?.fecha} className={input} />
@@ -42,13 +57,32 @@ function Campos({ c, hoy }: { c?: Colocacion; hoy: string }) {
       </label>
       <label className="space-y-1 text-sm">
         <span className="text-finbra-gray">Comisión apertura %</span>
-        <input name="comisionAperturaPct" inputMode="decimal" placeholder="5" defaultValue={c?.comisionAperturaPct ?? ""} className={input} />
+        <input name="comisionAperturaPct" inputMode="decimal" placeholder="5" value={apertura} onChange={(e) => setApertura(e.target.value)} className={input} />
+      </label>
+      <label className="space-y-1 text-sm">
+        <span className="text-finbra-gray">% del broker</span>
+        {deTabla ? (
+          <input key="tabla" disabled value={`${tier?.brokerPct}%`} className={`${input} bg-black/[0.03] text-finbra-gray`} />
+        ) : (
+          <input
+            key="manual"
+            name="comisionBrokerPct"
+            inputMode="decimal"
+            placeholder={pctApertura === null ? "Primero la apertura" : "Ej. 1.75"}
+            disabled={pctApertura === null}
+            defaultValue={c?.comisionBrokerPct ?? ""}
+            className={input}
+          />
+        )}
+        <span className="block text-xs text-finbra-gray">
+          {deTabla ? "De la tabla." : `Solo si la apertura no es ${APERTURAS_TABLA}.`}
+        </span>
       </label>
       <label className="space-y-1 text-sm sm:col-span-2">
         <span className="text-finbra-gray">Referencia (cliente o crédito, opcional)</span>
         <input name="referencia" maxLength={120} defaultValue={c?.referencia ?? ""} className={input} />
       </label>
-      <label className="flex items-center gap-2 text-sm sm:col-span-5">
+      <label className="flex items-center gap-2 text-sm sm:col-span-6">
         <input name="pagadoTotalidad" type="checkbox" defaultChecked={c?.pagadoTotalidad} />
         <span>El cliente ya pagó el crédito en su totalidad (bono para el broker)</span>
       </label>
@@ -106,7 +140,18 @@ function Fila({ c, brokerId, hoy, puedeEditar }: { c: LineaColocacion; brokerId:
       <td className="px-6 py-3 whitespace-nowrap">{c.fecha}</td>
       <td className="px-6 py-3 font-semibold">{formatCurrency(c.monto)}</td>
       <td className="px-6 py-3">{c.comisionAperturaPct === null ? <span className="text-amber-700">Sin capturar</span> : `${c.comisionAperturaPct}%`}</td>
-      <td className="px-6 py-3">{c.comisionBroker === null ? <span className="text-amber-700">Por definir</span> : formatCurrency(c.comisionBroker)}</td>
+      <td className="px-6 py-3">
+        {c.comisionBroker === null ? (
+          <span className="text-amber-700">Por definir</span>
+        ) : (
+          <>
+            {formatCurrency(c.comisionBroker)}
+            <span className="block text-xs text-finbra-gray">
+              {c.brokerPct}%{c.brokerPctManual ? " a mano" : ""}
+            </span>
+          </>
+        )}
+      </td>
       <td className="px-6 py-3">{c.pagadoTotalidad ? "Sí" : "No"}</td>
       <td className="px-6 py-3 text-finbra-gray">{c.referencia ?? "—"}</td>
       <td className="px-6 py-3 text-right whitespace-nowrap">

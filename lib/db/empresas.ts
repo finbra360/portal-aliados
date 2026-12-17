@@ -12,10 +12,12 @@ import {
   buildEmpresasLista,
   resumirEmpresa,
   type CreditoEmpresaRow,
-  type EmpresaFilter,
+  type AlcanceEmpresas, type EmpresaFilter,
   type EmpresaOrder,
   type EmpresaRow,
 } from "@/lib/clientes/lista";
+import { calcularSalud, senalesDe } from "@/lib/clientes/salud";
+import { getAjustesSalud, relacionDeEmpresas } from "@/lib/db/salud";
 
 export class EmpresaError extends Error {}
 
@@ -53,6 +55,42 @@ function mapCredito(r: Record<string, unknown>): CreditoEmpresaRow {
   };
 }
 
+/**
+ * El broker que refirió a cada empresa: el de su negocio más reciente con broker
+ * (o, si ninguno tiene broker asignado, uno de origen «Broker» sin nombre).
+ * Vacío si todavía no existen los negocios.
+ */
+export async function brokersDeEmpresas(empresaId?: string): Promise<Map<string, { id: string | null; nombre: string | null }>> {
+  const [{ hay }] = await sql`SELECT to_regclass('public.crm_negocios_credito') IS NOT NULL AS hay`;
+  if (!hay) return new Map();
+  const filas = await sql`
+    SELECT DISTINCT ON (n.empresa_id) n.empresa_id, to_jsonb(n)->>'broker_id' AS broker_id, b.nombre
+    FROM crm_negocios_credito n
+    LEFT JOIN brokers b ON b.id = to_jsonb(n)->>'broker_id'
+    WHERE n.ambiente = ${ambienteActual()} AND (to_jsonb(n)->>'broker_id' IS NOT NULL OR n.origen = 'broker')
+      ${empresaId ? sql`AND n.empresa_id = ${empresaId}` : sql``}
+    ORDER BY n.empresa_id, (to_jsonb(n)->>'broker_id' IS NULL), n.created_at DESC
+  `;
+  return new Map(
+    filas.map((f) => [
+      f.empresa_id as string,
+      { id: (f.broker_id as string) ?? null, nombre: (f.nombre as string) ?? (f.broker_id as string) ?? null },
+    ]),
+  );
+}
+
+/** Negocios dispersados por empresa (las que ya son clientes aunque su crédito no esté ligado a SIAC). */
+export async function dispersadosPorEmpresa(empresaId?: string): Promise<Map<string, number>> {
+  const [{ hay }] = await sql`SELECT to_regclass('public.crm_negocios_credito') IS NOT NULL AS hay`;
+  if (!hay) return new Map();
+  const filas = await sql`
+    SELECT empresa_id, count(*)::int AS n FROM crm_negocios_credito
+    WHERE ambiente = ${ambienteActual()} AND etapa = 'dispersado' ${empresaId ? sql`AND empresa_id = ${empresaId}` : sql``}
+    GROUP BY empresa_id
+  `;
+  return new Map(filas.map((f) => [f.empresa_id as string, f.n as number]));
+}
+
 // Fragmento nuevo en cada consulta: un fragmento de postgres.js no se reutiliza.
 const empresaSelect = () => sql`
   SELECT e.id, e.nombre, e.razon_social, e.rfc, e.industria, e.ejecutivo_email, a.nombre AS ejecutivo_nombre,
@@ -64,11 +102,16 @@ const empresaSelect = () => sql`
 
 /**
  * Todas las empresas del ambiente con los totales de la última foto completa
- * (la misma que usa la lista de Cobranza), para la lista de Clientes.
+ * (la misma que usa la lista de Cobranza) y su salud, para la lista de
+ * Clientes. También regresa la relación de cada empresa (contacto, cuenta de
+ * pago…), para que quien la necesite no la vuelva a consultar.
  */
-export async function getEmpresasLista(fechaCorte: string | null, opts: { filtro: EmpresaFilter; q: string; orden: EmpresaOrder; yo: string }) {
+export async function getEmpresasLista(
+  fechaCorte: string | null,
+  opts: { filtro: EmpresaFilter; q: string; orden: EmpresaOrder; yo: string; alcance?: AlcanceEmpresas },
+) {
   const ambiente = ambienteActual();
-  const [empresas, creditos, umbral, umbralesSemaforo] = await Promise.all([
+  const [empresas, creditos, umbral, umbralesSemaforo, ajustesSalud, brokers, dispersados] = await Promise.all([
     sql`${empresaSelect()} WHERE e.ambiente = ${ambiente} GROUP BY e.id, a.nombre`,
     sql`
       SELECT c.empresa_id, cr.id, cr.no_credito, cr.en_listado, cr.etapa_manual, cr.monto_credito,
@@ -82,8 +125,19 @@ export async function getEmpresasLista(fechaCorte: string | null, opts: { filtro
     `,
     getSetting("umbral_mora", UMBRAL_MORA_DEFAULT),
     getUmbralesSemaforo(),
+    getAjustesSalud(),
+    brokersDeEmpresas(),
+    dispersadosPorEmpresa(),
   ]);
-  return buildEmpresasLista(empresas.map(mapEmpresa), creditos.map(mapCredito), umbral, fechaMexico(), opts, umbralesSemaforo);
+  const filas = empresas.map((r) => ({ ...mapEmpresa(r), broker: brokers.get(r.id as string) ?? null, dispersados: dispersados.get(r.id as string) ?? 0 }));
+  const relacion = await relacionDeEmpresas(
+    filas.map((e) => e.empresaId),
+    ajustesSalud,
+  );
+  return {
+    ...buildEmpresasLista(filas, creditos.map(mapCredito), umbral, fechaMexico(), opts, umbralesSemaforo, { relacion, ajustes: ajustesSalud }),
+    relacion,
+  };
 }
 
 export interface FichaCredito extends CreditoEmpresaRow {
@@ -111,7 +165,7 @@ export async function getEmpresa(id: string) {
   `;
   if (!e) return null;
 
-  const [clientes, creditos, umbral, umbralesSemaforo] = await Promise.all([
+  const [clientes, creditos, umbral, umbralesSemaforo, salud, dispersados] = await Promise.all([
     sql`SELECT id, numero_cliente, nombre FROM col_clients WHERE empresa_id = ${id} ORDER BY numero_cliente`,
     sql`
       SELECT c.empresa_id, cr.id, cr.client_id, c.numero_cliente, cr.no_credito, cr.tipo_credito, cr.en_listado, cr.etapa_manual,
@@ -133,6 +187,8 @@ export async function getEmpresa(id: string) {
     `,
     getSetting("umbral_mora", UMBRAL_MORA_DEFAULT),
     getUmbralesSemaforo(),
+    getAjustesSalud().then(async (ajustes) => ({ ajustes, relacion: (await relacionDeEmpresas([id], ajustes)).get(id) })),
+    dispersadosPorEmpresa(id),
   ]);
 
   // Un crédito que ya salió del listado conserva su última foto: sus montos ya no cuentan.
@@ -155,6 +211,10 @@ export async function getEmpresa(id: string) {
     };
   });
 
+  const hoy = fechaMexico();
+  const resumen = resumirEmpresa({ ...mapEmpresa(e), dispersados: dispersados.get(id) ?? 0 }, fichaCreditos, umbral, hoy, umbralesSemaforo);
+  resumen.salud = calcularSalud(senalesDe(resumen, salud.relacion), salud.ajustes, hoy);
+
   return {
     empresa: {
       ...mapEmpresa(e),
@@ -169,7 +229,8 @@ export async function getEmpresa(id: string) {
     },
     clientes: clientes.map((c) => ({ id: c.id as string, numeroCliente: c.numero_cliente as string, nombre: c.nombre as string })),
     creditos: fichaCreditos,
-    resumen: resumirEmpresa(mapEmpresa(e), fichaCreditos, umbral, fechaMexico(), umbralesSemaforo),
+    resumen,
+    ajustesSalud: salud.ajustes,
   };
 }
 
@@ -281,4 +342,44 @@ export async function vincularEmpresasNuevas(tx: Tx, ambiente: "pruebas" | "prod
     RETURNING c.id
   `;
   return ligados.length;
+}
+
+/** Tope de empresas por asignación, para no mandar listas sin fin desde el navegador. */
+export const MAX_ASIGNAR = 500;
+
+/**
+ * Asigna (o quita, con `email` null) el ejecutivo de varias empresas a la vez.
+ * Mismas reglas que la edición de una empresa: el ejecutivo tiene que ser un
+ * usuario activo. Solo toca las que cambian, y cada cambio queda en audit_log
+ * como `editar_empresa`, igual que si se hubiera editado una por una.
+ * Regresa cuántas cambiaron.
+ */
+export async function asignarEjecutivo(p: { ids: string[]; email: string | null; actor: string }): Promise<number> {
+  const ids = [...new Set(p.ids)];
+  if (ids.length === 0) throw new EmpresaError("Elige al menos una empresa.");
+  if (ids.length > MAX_ASIGNAR) throw new EmpresaError(`Son demasiadas empresas a la vez (máximo ${MAX_ASIGNAR}).`);
+  if (ids.some((id) => !/^[0-9a-f-]{36}$/i.test(id))) throw new EmpresaError("Alguna empresa no es válida. Recarga la página e intenta de nuevo.");
+  const email = p.email?.trim().toLowerCase() || null;
+  if (email) {
+    const [u] = await sql`SELECT 1 FROM admin_users WHERE email = ${email} AND activo`;
+    if (!u) throw new EmpresaError("El ejecutivo tiene que ser un usuario activo del backoffice.");
+  }
+
+  // El FROM lee el ejecutivo de antes en la misma sentencia, para la auditoría.
+  const cambiadas = await sql`
+    UPDATE crm_empresas e SET ejecutivo_email = ${email}, updated_by = ${p.actor}, updated_at = now()
+    FROM (SELECT id, ejecutivo_email AS antes FROM crm_empresas WHERE id = ANY(${ids}::uuid[])) a
+    WHERE e.id = a.id AND e.ambiente = ${ambienteActual()} AND e.ejecutivo_email IS DISTINCT FROM ${email}::text
+    RETURNING e.id, a.antes
+  `;
+  for (const r of cambiadas) {
+    await logAudit({
+      actorEmail: p.actor,
+      action: "editar_empresa",
+      entityType: "empresa",
+      entityId: r.id as string,
+      metadata: { cambios: { ejecutivo_email: { antes: (r.antes as string) ?? null, despues: email } }, enBloque: true },
+    });
+  }
+  return cambiadas.length;
 }

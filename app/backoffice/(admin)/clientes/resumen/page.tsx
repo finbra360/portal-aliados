@@ -58,6 +58,8 @@ export default async function ResumenCarteraPage() {
     return <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-red-700">No pudimos cargar el resumen de cartera. <span className="text-sm opacity-70">(código {c})</span></div>;
   }
   const r = d.overview?.resumen ?? null;
+  const cap = d.capital;
+  const capCompleto = !!cap && cap.creditos > 0 && cap.consultados === cap.creditos;
   const e = d.embudo;
 
   return (
@@ -65,7 +67,7 @@ export default async function ResumenCarteraPage() {
       <div className="space-y-1">
         <h1 className="text-2xl font-bold">Resumen de cartera</h1>
         <p className="max-w-3xl text-sm text-finbra-gray">
-          Cada cifra dice qué suma y de dónde sale. Lo que SIAC no manda aparece como pendiente: el backoffice no calcula saldos de capital, intereses ni amortización por su cuenta.
+          Cada cifra dice qué suma y de dónde sale. Lo que SIAC no manda aparece como pendiente: el backoffice no calcula saldos de capital, intereses ni amortización por su cuenta; los toma de SIAC.
         </p>
       </div>
       <PhotoBanner status={d.status} />
@@ -88,7 +90,7 @@ export default async function ResumenCarteraPage() {
           <Kpi
             titulo="Saldo total"
             valor={r ? formatMoney(r.adeudo) : "—"}
-            definicion="Suma de TotalAdeudo de SIAC. Pendiente de que SIAC confirme qué incluye frente a TotalGlobal."
+            definicion="Suma de TotalAdeudo de SIAC: capital, intereses, moratorios, comisiones vencidas e IVA. TotalGlobal además suma las comisiones por vencer."
           />
           <Kpi
             titulo="Vencido"
@@ -112,10 +114,21 @@ export default async function ResumenCarteraPage() {
             definicion="Pagos aplicados en el mes según ConsultarPagos de SIAC. Sin desglose de capital, interés e IVA."
           />
           <Kpi
-            titulo="Capital insoluto y recuperado"
-            valor="Pendiente de SIAC"
-            pendiente
-            definicion="Capital vigente más vencido, y monto original menos ese capital. El listado no lo trae; se le pidió a SIAC."
+            titulo="Capital insoluto"
+            valor={cap && cap.consultados > 0 ? formatMoney(cap.capitalTotal) : "Sin consulta a SIAC"}
+            pendiente={!cap || cap.consultados === 0}
+            detalle={
+              cap && cap.consultados > 0
+                ? `vigente ${formatMoney(cap.capitalVigente)} · vencido ${formatMoney(cap.capitalVencido)} · ${cap.consultados} de ${cap.creditos} créditos al ${formatFecha(cap.hasta)}`
+                : undefined
+            }
+            definicion="Saldo de puro capital (vigente más vencido), sin intereses, moratorios, comisiones ni IVA. Sale de la consulta a SIAC del saldo de cada crédito; se actualiza desde el inicio de Cobranza."
+          />
+          <Kpi
+            titulo="Capital recuperado"
+            valor={capCompleto && r ? formatMoney(Math.round((r.montoOriginal - cap.capitalTotal) * 100) / 100) : "Falta consultar créditos"}
+            pendiente={!capCompleto || !r}
+            definicion="Monto original vigente menos el capital insoluto. Solo se calcula cuando todos los créditos tienen consulta de capital."
           />
           <Kpi
             titulo="Ingresos financieros"
@@ -187,7 +200,24 @@ export default async function ResumenCarteraPage() {
 
       <section className="space-y-3">
         <h2 className="text-xs font-bold uppercase tracking-wider text-finbra-gray">Relación y datos de los clientes activos</h2>
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
+          <Card className="space-y-3">
+            <h3 className="font-semibold">Salud de los clientes</h3>
+            {(() => {
+              const de = d.salud.sana + d.salud.atencion + d.salud.riesgo;
+              return (
+                <>
+                  <Barra etiqueta="En riesgo" p={{ n: d.salud.riesgo, de }} />
+                  <Barra etiqueta="Atención" p={{ n: d.salud.atencion, de }} />
+                  <Barra etiqueta="Sanos" p={{ n: d.salud.sana, de }} />
+                </>
+              );
+            })()}
+            <p className="text-xs text-finbra-gray">
+              Cómo va cada relación hoy: pago actual y reciente, contacto del equipo y datos clave (100 puntos menos lo que resta cada señal).{" "}
+              <Link href="/backoffice/clientes?filtro=riesgo&orden=salud" className="text-finbra-purple hover:underline">Ver los clientes en riesgo →</Link>
+            </p>
+          </Card>
           <Card className="space-y-3">
             <h3 className="font-semibold">Cobertura de contacto</h3>
             <Barra etiqueta="Contactados en los últimos 60 días" p={d.cobertura} />
@@ -210,12 +240,14 @@ export default async function ResumenCarteraPage() {
       <section className="space-y-3">
         <h2 className="text-xs font-bold uppercase tracking-wider text-finbra-gray">Por ejecutivo</h2>
         <Card className="overflow-x-auto p-0">
-          <table className="w-full min-w-[760px] text-left text-sm">
+          <table className="w-full min-w-[900px] text-left text-sm">
             <thead>
               <tr className="border-b border-black/5 text-xs uppercase tracking-wide text-finbra-gray">
                 <th scope="col" className="px-6 py-3">Ejecutivo</th>
                 <th scope="col" className="px-4 py-3 text-right">Clientes activos</th>
                 <th scope="col" className="px-4 py-3 text-right">En mora</th>
+                <th scope="col" className="px-4 py-3 text-right">En riesgo</th>
+                <th scope="col" className="px-4 py-3 text-right">Atención</th>
                 <th scope="col" className="px-4 py-3 text-right">Contactados 60 d</th>
                 <th scope="col" className="px-4 py-3 text-right">Tareas abiertas</th>
                 <th scope="col" className="px-4 py-3 text-right">Vencidas</th>
@@ -228,6 +260,8 @@ export default async function ResumenCarteraPage() {
                   <td className={`px-6 py-3 ${f.email ? "font-semibold" : "text-amber-800"}`}>{f.nombre}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{f.clientes}</td>
                   <td className={`px-4 py-3 text-right tabular-nums ${f.enMora ? "text-red-700" : ""}`}>{f.enMora}</td>
+                  <td className={`px-4 py-3 text-right tabular-nums ${f.riesgo ? "font-semibold text-red-700" : ""}`}>{f.riesgo}</td>
+                  <td className={`px-4 py-3 text-right tabular-nums ${f.atencion ? "text-amber-800" : ""}`}>{f.atencion}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{f.clientes ? `${f.contactados} de ${f.clientes}` : "—"}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{f.tareasAbiertas}</td>
                   <td className={`px-4 py-3 text-right tabular-nums ${f.tareasVencidas ? "text-red-700" : ""}`}>{f.tareasVencidas}</td>
@@ -241,7 +275,10 @@ export default async function ResumenCarteraPage() {
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-xs font-bold uppercase tracking-wider text-finbra-gray">Originación por mes</h2>
+        <div className="flex items-baseline justify-between gap-2">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-finbra-gray">Originación por mes</h2>
+          <Link href="/backoffice/negocios/metricas" className="text-sm font-medium text-finbra-purple hover:underline">Embudo y tiempos de los negocios →</Link>
+        </div>
         <Card className="overflow-x-auto p-0">
           {d.originacion.length === 0 ? (
             <p className="p-6 text-sm text-finbra-gray">Todavía no hay foto de SIAC.</p>

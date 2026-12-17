@@ -1,10 +1,11 @@
 import Link from "next/link";
+import BrokerChip from "@/app/backoffice/(admin)/BrokerChip";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { getAdminSession } from "@/lib/get-admin-session";
 import { puede } from "@/lib/permisos";
 import { getPhotoStatus } from "@/lib/db/collections";
-import { getEmpresa, listEjecutivos, type FichaCredito } from "@/lib/db/empresas";
+import { brokersDeEmpresas, getEmpresa, listEjecutivos, type FichaCredito } from "@/lib/db/empresas";
 import { ETAPAS } from "@/lib/collections/gestiones";
 import { codigoDeError } from "@/lib/collections/errors";
 import { formatFecha, formatFechaHora, formatMoney, formatTelefono } from "@/lib/format";
@@ -14,13 +15,23 @@ import ProgressBar from "@/components/ui/ProgressBar";
 import PhotoBanner from "../../cobranza/PhotoBanner";
 import SemaforoPill from "../../cobranza/SemaforoPill";
 import EtapaChip from "../EtapaChip";
+import SaludChip from "../SaludChip";
+import { puntosHace, type AjustesSalud, type NivelSalud, type Salud } from "@/lib/clientes/salud";
+import { getTendenciaSalud, type PuntoSalud } from "@/lib/db/salud-diaria";
+import { getNegociosEmpresa, type Negocio } from "@/lib/db/negocios";
+import { ORIGENES_NEGOCIO, TIPOS_NEGOCIO } from "@/lib/clientes/negocios";
+import EtapaNegocioChip from "../../negocios/EtapaNegocioChip";
 import EditarEmpresa from "./EditarEmpresa";
+import JuntarEmpresa from "./JuntarEmpresa";
+import { esPotencial } from "@/lib/db/potenciales";
+import { opcionesParaJuntar } from "@/lib/db/juntar-empresas";
 import ContactosEmpresa from "./ContactosEmpresa";
 import RegistrarActividad from "./RegistrarActividad";
 import { getContactos, getHistorial } from "@/lib/db/personas";
 import { CANALES, FILTROS_HISTORIAL, ROLES_DECISION, type EntradaHistorial, type OrigenHistorial } from "@/lib/clientes/personas";
 import { getTareasEmpresa, type Tarea } from "@/lib/db/tareas";
 import { TIPOS_TAREA } from "@/lib/clientes/tareas";
+import { playbookDeOrigen } from "@/lib/clientes/playbooks";
 import PlazoChip from "../PlazoChip";
 import NuevaTarea from "./NuevaTarea";
 import CerrarTarea from "./CerrarTarea";
@@ -35,6 +46,7 @@ const PESTANAS = [
   { value: "contactos", label: "Contactos" },
   { value: "actividad", label: "Actividad" },
   { value: "tareas", label: "Tareas" },
+  { value: "negocios", label: "Negocios" },
   { value: "creditos", label: "Créditos" },
   { value: "datos", label: "Datos de la empresa" },
 ] as const;
@@ -193,6 +205,86 @@ function Renovacion({
   );
 }
 
+const BARRA_SALUD: Record<NivelSalud, string> = { sana: "bg-emerald-500", atencion: "bg-amber-500", riesgo: "bg-red-500" };
+
+/** Línea de los puntos guardados (0 a 100), con los cortes de Sana y Atención punteados. */
+function LineaSalud({ tendencia, corteSana, corteAtencion }: { tendencia: PuntoSalud[]; corteSana: number; corteAtencion: number }) {
+  if (tendencia.length < 2) return null;
+  const W = 240;
+  const H = 48;
+  const x0 = Date.parse(tendencia[0].fecha);
+  const rango = Math.max(1, Date.parse(tendencia[tendencia.length - 1].fecha) - x0);
+  const x = (f: string) => ((Date.parse(f) - x0) / rango) * W;
+  const y = (p: number) => H - (p / 100) * H;
+  const puntos = tendencia.map((t) => `${x(t.fecha).toFixed(1)},${y(t.puntos).toFixed(1)}`).join(" ");
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="h-12 w-full overflow-visible" role="img" aria-label={`Salud de los últimos ${tendencia.length} días guardados`}>
+      <line x1={0} x2={W} y1={y(corteSana)} y2={y(corteSana)} className="stroke-emerald-500/40" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />
+      <line x1={0} x2={W} y1={y(corteAtencion)} y2={y(corteAtencion)} className="stroke-red-500/40" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />
+      <polyline points={puntos} fill="none" className="stroke-finbra-purple" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
+/** Tarjeta de salud del Resumen: nivel, puntos, qué le restó cada cosa y cómo venía. */
+function SaludCard({ salud, tendencia, hoy, ajustes }: { salud: Salud; tendencia: PuntoSalud[]; hoy: string; ajustes: AjustesSalud }) {
+  const comparar = [
+    { texto: "hace 7 días", puntos: puntosHace(tendencia, hoy, 7) },
+    { texto: "hace 30 días", puntos: puntosHace(tendencia, hoy, 30) },
+  ].filter((c) => c.puntos !== null);
+  return (
+    <Card>
+      <div className="mb-3 flex items-baseline justify-between gap-2">
+        <h2 className="text-lg font-bold">Salud del cliente</h2>
+        <SaludChip salud={salud} puntos={false} />
+      </div>
+      <div className="space-y-3 text-sm">
+        <div>
+          <p className="text-2xl font-bold tabular-nums">
+            {salud.puntos}
+            <span className="text-sm font-normal text-finbra-gray"> / 100</span>
+          </p>
+          <div className="mt-1 h-2 overflow-hidden rounded-full bg-black/5" aria-hidden>
+            <div className={`h-full rounded-full ${BARRA_SALUD[salud.nivel]}`} style={{ width: `${salud.puntos}%` }} />
+          </div>
+        </div>
+        {salud.razones.length === 0 ? (
+          <p className="text-emerald-800">✓ Al corriente, con contacto reciente y datos completos.</p>
+        ) : (
+          <ul className="space-y-1">
+            {salud.razones.map((x) => (
+              <li key={x.texto} className="flex items-baseline justify-between gap-3">
+                <span>{x.texto}</span>
+                <span className="shrink-0 font-semibold tabular-nums text-red-700">−{x.puntos}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {(comparar.length > 0 || tendencia.length >= 2) && (
+          <div className="space-y-1 border-t border-black/5 pt-3">
+            {comparar.length > 0 && (
+              <p className="text-xs text-finbra-gray">
+                {comparar.map((c, i) => {
+                  const d = salud.puntos - c.puntos!;
+                  return (
+                    <span key={c.texto}>
+                      {i > 0 && " · "}
+                      {c.texto}: <span className="font-semibold text-black/70 tabular-nums">{c.puntos}</span>
+                      {d !== 0 && <span className={d > 0 ? "text-emerald-700" : "text-red-700"}> ({d > 0 ? `+${d}` : d})</span>}
+                    </span>
+                  );
+                })}
+              </p>
+            )}
+            <LineaSalud tendencia={tendencia} corteSana={ajustes.corteSana} corteAtencion={ajustes.corteAtencion} />
+          </div>
+        )}
+        <p className="text-xs text-finbra-gray">Cómo va hoy: pago actual y reciente, contacto del equipo y datos clave. Es distinto del historial de pago en SIAC.</p>
+      </div>
+    </Card>
+  );
+}
+
 /** Una tarea abierta: fecha, qué hay que hacer, responsable y, si se puede, los botones para cerrarla. */
 function TareaAbierta({ t, hoy, empresaId, puedeEditar }: { t: Tarea; hoy: string; empresaId: string; puedeEditar: boolean }) {
   return (
@@ -200,6 +292,9 @@ function TareaAbierta({ t, hoy, empresaId, puedeEditar }: { t: Tarea; hoy: strin
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <PlazoChip venceEl={t.venceEl} hoy={hoy} />
         <span className="text-xs text-finbra-gray">{TIPOS_TAREA[t.tipo] ?? t.tipo}</span>
+        {playbookDeOrigen(t.origen) && (
+          <span className="rounded-full bg-finbra-purple/10 px-2 py-0.5 text-xs font-semibold text-finbra-purple-700">Automática · {playbookDeOrigen(t.origen)}</span>
+        )}
         <span className="text-xs text-finbra-gray">· {t.responsableNombre ?? t.responsableEmail ?? "Sin responsable"}</span>
       </div>
       <p className="text-sm font-semibold">{t.titulo}</p>
@@ -265,7 +360,10 @@ export default async function FichaClientePage({ params, searchParams }: { param
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const { tab, f } = await searchParams;
-  const pestana: Pestana = PESTANAS.some((p) => p.value === tab) ? (tab as Pestana) : "resumen";
+  // Cliente potencial (CRM): abre en Negocios, sin pestaña de créditos y regresa a Clientes potenciales.
+  const potencial = await esPotencial(id).catch(() => false);
+  const pestanas = PESTANAS.filter((p) => !(potencial && p.value === "creditos"));
+  const pestana: Pestana = pestanas.some((p) => p.value === tab) ? (tab as Pestana) : potencial ? "negocios" : "resumen";
   const filtro = FILTROS_HISTORIAL.find((x) => x.value === f)?.value ?? "todo";
 
   let ficha: Awaited<ReturnType<typeof getEmpresa>>;
@@ -276,8 +374,10 @@ export default async function FichaClientePage({ params, searchParams }: { param
   let tareas: Awaited<ReturnType<typeof getTareasEmpresa>> = { abiertas: [], cerradas: [] };
   let oportunidades: Oportunidad[] = [];
   let ajustesRenovacion: AjustesRenovacion = AJUSTES_RENOVACION_DEFAULT;
+  let tendencia: PuntoSalud[] = [];
+  let negocios: Negocio[] = [];
   try {
-    [ficha, status, ejecutivos, contactos, historial, tareas, oportunidades, ajustesRenovacion] = await Promise.all([
+    [ficha, status, ejecutivos, contactos, historial, tareas, oportunidades, ajustesRenovacion, tendencia, negocios] = await Promise.all([
       getEmpresa(id),
       getPhotoStatus(),
       (pestana === "datos" || pestana === "tareas") && puedeEditar ? listEjecutivos() : Promise.resolve([]),
@@ -286,6 +386,8 @@ export default async function FichaClientePage({ params, searchParams }: { param
       pestana === "resumen" || pestana === "tareas" ? getTareasEmpresa(id) : Promise.resolve(tareas),
       pestana === "resumen" ? getOportunidadesEmpresa(id) : Promise.resolve([]),
       pestana === "resumen" ? getAjustesRenovacion() : Promise.resolve(ajustesRenovacion),
+      pestana === "resumen" ? getTendenciaSalud(id) : Promise.resolve([]),
+      puede(session, "originacion.ver") ? getNegociosEmpresa(id) : Promise.resolve([]),
     ]);
   } catch (e) {
     const c = codigoDeError("ficha de cliente", e);
@@ -304,7 +406,11 @@ export default async function FichaClientePage({ params, searchParams }: { param
   return (
     <div className="space-y-6">
       <div>
-        <Link href={BASE} className="text-sm text-finbra-purple hover:underline">← Clientes</Link>
+        {potencial ? (
+          <Link href="/backoffice/negocios/potenciales" className="text-sm text-finbra-purple hover:underline">← Clientes potenciales</Link>
+        ) : (
+          <Link href={BASE} className="text-sm text-finbra-purple hover:underline">← Clientes</Link>
+        )}
         <div className="mt-2 flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0 space-y-1">
             <h1 className="text-2xl font-bold">{e.nombre}</h1>
@@ -315,7 +421,9 @@ export default async function FichaClientePage({ params, searchParams }: { param
             </p>
             <div className="flex flex-wrap items-start gap-2 pt-1">
               <EtapaChip etapa={r.etapa} />
+              <SaludChip salud={r.salud} />
               <SemaforoPill semaforo={r.semaforo} historial={r.historial} detalle />
+              <BrokerChip broker={(await brokersDeEmpresas(id)).get(id)} />
             </div>
           </div>
           <div className="space-y-2 text-sm sm:text-right">
@@ -337,19 +445,20 @@ export default async function FichaClientePage({ params, searchParams }: { param
           </div>
         </div>
       </div>
-      <PhotoBanner status={status} />
+      {!potencial && <PhotoBanner status={status} />}
 
       <nav aria-label="Secciones de la ficha" className="flex flex-wrap gap-1 border-b border-black/10">
-        {PESTANAS.map((p) => (
+        {pestanas.map((p) => (
           <Link
             key={p.value}
-            href={p.value === "resumen" ? `${BASE}/${id}` : `${BASE}/${id}?tab=${p.value}`}
+            href={p.value === "resumen" && !potencial ? `${BASE}/${id}` : `${BASE}/${id}?tab=${p.value}`}
             aria-current={pestana === p.value ? "page" : undefined}
             className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium ${pestana === p.value ? "border-finbra-purple text-finbra-purple-700" : "border-transparent text-finbra-gray hover:text-black"}`}
           >
             {p.label}
             {p.value === "creditos" && <span className="font-normal"> ({creditos.length})</span>}
             {p.value === "tareas" && tareas.abiertas.length > 0 && <span className="font-normal"> ({tareas.abiertas.length})</span>}
+            {p.value === "negocios" && negocios.length > 0 && <span className="font-normal"> ({negocios.length})</span>}
           </Link>
         ))}
       </nav>
@@ -417,6 +526,8 @@ export default async function FichaClientePage({ params, searchParams }: { param
             </Card>
 
             <div className="space-y-6">
+              {r.salud && <SaludCard salud={r.salud} tendencia={tendencia} hoy={hoy} ajustes={ficha.ajustesSalud} />}
+
               <Renovacion empresaId={id} creditos={creditos} oportunidades={oportunidades} ajustes={ajustesRenovacion} hoy={hoy} puedeEditar={puedeEditar} />
 
               <Card>
@@ -498,7 +609,40 @@ export default async function FichaClientePage({ params, searchParams }: { param
         </>
       )}
 
-      {pestana === "contactos" && <ContactosEmpresa empresaId={id} personas={contactos.personas} canales={contactos.canales} puedeEditar={puedeEditar} />}
+      {pestana === "negocios" && (
+        <Card className="space-y-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-3">
+            <p className="text-sm text-finbra-gray">Solicitudes de crédito de la empresa, desde el primer contacto hasta la dispersión.</p>
+            {puede(session, "originacion.operar") && (
+              <Link href={`/backoffice/negocios/nuevo?empresa=${id}`} className="rounded-lg bg-finbra-purple px-4 py-2 text-sm font-semibold text-white hover:bg-finbra-purple/90">
+                Nuevo negocio
+              </Link>
+            )}
+          </div>
+          {!puede(session, "originacion.ver") ? (
+            <p className="text-sm text-finbra-gray">Tu rol no puede ver los negocios.</p>
+          ) : negocios.length === 0 ? (
+            <p className="text-sm text-finbra-gray">Todavía no tiene negocios.</p>
+          ) : (
+            <ul className="divide-y divide-black/5">
+              {negocios.map((n) => (
+                <li key={n.id}>
+                  <Link href={`/backoffice/negocios/${n.id}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3 hover:bg-black/[0.02]">
+                    <EtapaNegocioChip etapa={n.etapa} />
+                    <span className="text-sm font-semibold">{TIPOS_NEGOCIO[n.tipo]}</span>
+                    <span className="text-sm tabular-nums">{n.montoEstimado !== null ? formatMoney(n.montoEstimado) : "Sin monto"}</span>
+                    <span className="text-xs text-finbra-gray">
+                      {ORIGENES_NEGOCIO[n.origen]} · {n.responsableNombre ?? "Sin responsable"} · alta el {formatFecha(n.createdAt.slice(0, 10))}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      )}
+
+      {pestana === "contactos" && <ContactosEmpresa empresaId={id} personas={contactos.personas} canales={contactos.canales} puedeEditar={puedeEditar} esProspecto={contactos.clientes.length === 0} />}
 
       {pestana === "actividad" && (
         <div className="space-y-6">
@@ -675,6 +819,19 @@ export default async function FichaClientePage({ params, searchParams }: { param
             {e.origen === "siac" ? "Se creó desde SIAC" : "Se dio de alta a mano"} el {formatFechaHora(e.createdAt)}
             {e.updatedBy && <> · última edición de {e.updatedBy} el {formatFechaHora(e.updatedAt)}</>}
           </p>
+        </Card>
+      )}
+
+      {pestana === "datos" && puede(session, "clientes.configurar") && clientes.length === 0 && (
+        <Card className="space-y-3">
+          <div>
+            <h2 className="text-lg font-bold">Juntar con otra empresa</h2>
+            <p className="text-sm text-finbra-gray">
+              Si este prospecto es la misma empresa que otra (por ejemplo, un cliente de SIAC con otro nombre), sus negocios, contactos, actividad y tareas pasan a
+              esa empresa y esta se borra. Lo que le falte a la otra (RFC, razón social, ejecutivo) se toma de esta. No se puede deshacer.
+            </p>
+          </div>
+          <JuntarEmpresa id={id} nombre={e.nombre} opciones={await opcionesParaJuntar(id)} />
         </Card>
       )}
     </div>

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buscarPago, calcCommissionLine, estatusDeLinea, totalesPorEstatus, type PagoRegistrado } from "./commissions.ts";
+import { buscarPago, calcCommissionLine, esAperturaDeTabla, estatusDeLinea, totalesPorEstatus, type PagoRegistrado } from "./commissions.ts";
 import type { OperacionFondeada } from "./n8n.ts";
 
 const op = (o: Partial<OperacionFondeada> = {}): OperacionFondeada => ({
@@ -53,4 +53,27 @@ test("totales: por pagar suma generada y aprobada, pagado solo lo pagado, sin de
     { line: l({ comisionAperturaPct: undefined }), estatus: "sin_definir" },
   ]);
   assert.deepEqual(t, { porPagar: 4000, pagado: 3000 });
+});
+
+test("apertura fuera de la tabla: sin % a mano queda sin definir; con él se calcula, con bono igual", () => {
+  const sin = calcCommissionLine(op({ comisionAperturaPct: 3 }));
+  assert.equal(sin.brokerPct, null);
+  assert.equal(estatusDeLinea(sin, undefined), "sin_definir");
+  const con = calcCommissionLine(op({ comisionAperturaPct: 3, comisionBrokerPct: 0.75, pagadoTotalidad: true }));
+  assert.equal(con.brokerPct, 0.75);
+  assert.equal(con.brokerPctManual, true);
+  assert.equal(con.montoBase, 750);
+  assert.equal(con.montoBono, 1000);
+  assert.equal(con.montoTotal, 1750);
+  assert.equal(estatusDeLinea(con, undefined), "generada");
+});
+
+test("apertura de la tabla: manda la tabla aunque venga un % a mano", () => {
+  const l = calcCommissionLine(op({ comisionAperturaPct: 4.5, comisionBrokerPct: 3 }));
+  assert.equal(l.brokerPct, 1.5);
+  assert.equal(l.brokerPctManual, false);
+  assert.equal(calcCommissionLine(op({ comisionAperturaPct: undefined, comisionBrokerPct: 1 })).brokerPct, null, "sin apertura no hay comisión");
+  assert.equal(esAperturaDeTabla(4), true);
+  assert.equal(esAperturaDeTabla(3), false);
+  assert.equal(esAperturaDeTabla(null), false);
 });

@@ -80,6 +80,7 @@ export const config = {
     "/leads/:path*",
     "/credit-health/:path*",
     "/brokers/:path*",
+    "/negocios/:path*",
     "/rankings/:path*",
     "/comunicaciones/:path*",
     "/usuarios/:path*",
